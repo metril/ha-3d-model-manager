@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberEntityDescription, NumberMode
 from homeassistant.const import UnitOfTemperature
 
-from .entity import TdmmEntity, TdmmEntityDescription
+from .entity import TdmmControlEntity, TdmmEntityDescription
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -31,6 +31,7 @@ class TdmmNumberDescription(TdmmEntityDescription, NumberEntityDescription):
 NUMBER_DESCRIPTIONS: tuple[TdmmNumberDescription, ...] = (
     TdmmNumberDescription(
         key="nozzle_target_temperature",
+        watch=frozenset({"nozzle_target"}),
         target="nozzle",
         native_min_value=0,
         native_max_value=350,
@@ -42,6 +43,7 @@ NUMBER_DESCRIPTIONS: tuple[TdmmNumberDescription, ...] = (
     ),
     TdmmNumberDescription(
         key="bed_target_temperature",
+        watch=frozenset({"bed_target"}),
         target="bed",
         native_min_value=0,
         native_max_value=120,
@@ -65,14 +67,19 @@ async def async_setup_entry(
     )
 
 
-class TdmmNumber(TdmmEntity, NumberEntity):
+class TdmmNumber(TdmmControlEntity, NumberEntity):
     entity_description: TdmmNumberDescription
 
-    @property
-    def native_value(self) -> float | None:
+    def _live_value(self) -> float | None:
         data = self.coordinator.data
         return None if data is None else self.entity_description.value_fn(data)
 
+    @property
+    def native_value(self) -> float | None:
+        return self._value()
+
     async def async_set_native_value(self, value: float) -> None:
         body = {"target": self.entity_description.target, "value": int(value)}
-        await self._async_call(self.coordinator.hub.api.control(self.coordinator.printer.id, "temperature", body))
+        await self._async_control(
+            self.coordinator.hub.api.control(self.coordinator.printer.id, "temperature", body), body["value"]
+        )

@@ -33,23 +33,27 @@ class TdmmBinarySensorDescription(TdmmEntityDescription, BinarySensorEntityDescr
 BINARY_SENSOR_DESCRIPTIONS: tuple[TdmmBinarySensorDescription, ...] = (
     TdmmBinarySensorDescription(
         key="online",
+        watch=frozenset({"online"}),
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         requires_online=False,
         value_fn=lambda d: d.online,
     ),
     TdmmBinarySensorDescription(
         key="door_open",
+        watch=frozenset({"door_open"}),
         device_class=BinarySensorDeviceClass.DOOR,
         exists_fn=lambda p: p.capabilities.door,
         value_fn=lambda d: bool(d.door_open),
     ),
     TdmmBinarySensorDescription(
         key="printing",
+        watch=frozenset({"gcode_state"}),
         device_class=BinarySensorDeviceClass.RUNNING,
         value_fn=lambda d: d.gcode_state in {"RUNNING", "PREPARE"},
     ),
     TdmmBinarySensorDescription(
         key="hms_active",
+        watch=frozenset({"hms"}),
         device_class=BinarySensorDeviceClass.PROBLEM,
         value_fn=lambda d: len(d.hms) > 0,
     ),

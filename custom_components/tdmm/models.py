@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+from .const import ECHO_HOLD_MAX_S, ECHO_HOLD_MIN_S
 
 
 def merge_patch(target: Any, patch: Any) -> Any:
@@ -62,6 +65,14 @@ class AmsUnit:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Self:
         return cls(**_plain(cls, d))
+
+
+def _ams_units(d: Mapping[str, Any]) -> tuple[AmsUnit, ...]:
+    if "ams_units" in d:
+        return tuple(AmsUnit.from_dict(u) for u in d["ams_units"] or ())
+    # Older 3DMM sends trays without ams_units: derive real units (ids < 254; 254/255 are the external spool).
+    ids = {t.get("ams_unit") for t in d.get("trays") or () if isinstance(t, dict)}
+    return tuple(AmsUnit(id=i) for i in sorted(i for i in ids if isinstance(i, int) and 0 <= i < 254))
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +139,7 @@ class PingResult:
     label: str | None = None
     scopes: frozenset[str] = frozenset()
     printer_ids: tuple[int, ...] | None = None  # None means all printers
+    echo_hold_s: float | None = None  # backend echo-hold hint (raw; see parse_echo_hold)
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Self:
@@ -138,7 +150,15 @@ class PingResult:
             label=key.get("label"),
             scopes=frozenset(key.get("scopes") or ()),
             printer_ids=None if ids is None else tuple(ids),
+            echo_hold_s=parse_echo_hold(d.get("echo_hold_s")),
         )
+
+
+def parse_echo_hold(value: Any) -> float | None:
+    """A valid backend echo-hold hint clamped to the allowed range, else None."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    return min(max(float(value), ECHO_HOLD_MIN_S), ECHO_HOLD_MAX_S)
 
 
 def _opt(factory: Any, v: Mapping[str, Any] | None) -> Any:
@@ -193,7 +213,7 @@ class PrinterStatus:
             **kw,
             trays=tuple(Tray.from_dict(t) for t in d.get("trays") or ()),
             hms=tuple(HmsEntry.from_dict(h) for h in d.get("hms") or ()),
-            ams_units=tuple(AmsUnit.from_dict(u) for u in d.get("ams_units") or ()),
+            ams_units=_ams_units(d),
             ext_tray=_opt(Tray, d.get("ext_tray")),
             active_tray=_opt(Tray, d.get("active_tray")),
             print_job=_opt(PrintJob, d.get("print_job")),

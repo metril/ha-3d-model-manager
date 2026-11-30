@@ -99,48 +99,65 @@ _TEMP = {
 SENSOR_DESCRIPTIONS: tuple[TdmmSensorEntityDescription, ...] = (
     TdmmSensorEntityDescription(
         key="print_state",
+        watch=frozenset({"gcode_state", "paused_at"}),
         device_class=SensorDeviceClass.ENUM,
         options=PRINT_STATES,
         value_fn=_print_state,
     ),
     TdmmSensorEntityDescription(
         key="progress",
+        watch=frozenset({"mc_percent"}),
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda d: d.mc_percent,
     ),
     TdmmSensorEntityDescription(
         key="remaining_time",
+        watch=frozenset({"mc_remaining_time"}),
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
         value_fn=lambda d: d.mc_remaining_time,
     ),
     TdmmSensorEntityDescription(
         key="end_time",
+        watch=frozenset({"mc_remaining_time", "gcode_state"}),
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda d: None,  # replaced by TdmmEndTimeSensor
     ),
-    TdmmSensorEntityDescription(key="current_layer", value_fn=lambda d: d.layer_num),
-    TdmmSensorEntityDescription(key="total_layers", value_fn=lambda d: d.total_layer_num),
-    TdmmSensorEntityDescription(key="nozzle_temperature", value_fn=lambda d: d.nozzle_temper, **_TEMP),
-    TdmmSensorEntityDescription(key="nozzle_target_temperature", value_fn=lambda d: d.nozzle_target, **_TEMP),
-    TdmmSensorEntityDescription(key="bed_temperature", value_fn=lambda d: d.bed_temper, **_TEMP),
-    TdmmSensorEntityDescription(key="bed_target_temperature", value_fn=lambda d: d.bed_target, **_TEMP),
+    TdmmSensorEntityDescription(key="current_layer", watch=frozenset({"layer_num"}), value_fn=lambda d: d.layer_num),
+    TdmmSensorEntityDescription(
+        key="total_layers", watch=frozenset({"total_layer_num"}), value_fn=lambda d: d.total_layer_num
+    ),
+    TdmmSensorEntityDescription(
+        key="nozzle_temperature", watch=frozenset({"nozzle_temper"}), value_fn=lambda d: d.nozzle_temper, **_TEMP
+    ),
+    TdmmSensorEntityDescription(
+        key="nozzle_target_temperature", watch=frozenset({"nozzle_target"}), value_fn=lambda d: d.nozzle_target, **_TEMP
+    ),
+    TdmmSensorEntityDescription(
+        key="bed_temperature", watch=frozenset({"bed_temper"}), value_fn=lambda d: d.bed_temper, **_TEMP
+    ),
+    TdmmSensorEntityDescription(
+        key="bed_target_temperature", watch=frozenset({"bed_target"}), value_fn=lambda d: d.bed_target, **_TEMP
+    ),
     TdmmSensorEntityDescription(
         key="chamber_temperature",
+        watch=frozenset({"chamber_temper"}),
         exists_fn=lambda p: p.capabilities.chamber_temp,
         value_fn=lambda d: d.chamber_temper,
         **_TEMP,
     ),
-    TdmmSensorEntityDescription(key="stage", value_fn=lambda d: d.stage),
+    TdmmSensorEntityDescription(key="stage", watch=frozenset({"stage"}), value_fn=lambda d: d.stage),
     TdmmSensorEntityDescription(
         key="speed_profile",
+        watch=frozenset({"speed_level"}),
         device_class=SensorDeviceClass.ENUM,
         options=SPEED_PROFILES,
         value_fn=_speed_profile,
     ),
     TdmmSensorEntityDescription(
         key="wifi_signal",
+        watch=frozenset({"wifi_signal"}),
         entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.SIGNAL_STRENGTH,
         native_unit_of_measurement=SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
@@ -148,32 +165,48 @@ SENSOR_DESCRIPTIONS: tuple[TdmmSensorEntityDescription, ...] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=_wifi,
     ),
-    TdmmSensorEntityDescription(key="current_model", value_fn=_model),
+    TdmmSensorEntityDescription(key="current_model", watch=frozenset({"print_job", "subtask_name"}), value_fn=_model),
     TdmmSensorEntityDescription(
         key="print_error",
+        watch=frozenset({"print_error"}),
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d.print_error or None,
     ),
-    TdmmSensorEntityDescription(key="active_filament_material", value_fn=_active("material")),
-    TdmmSensorEntityDescription(key="active_filament_color", value_fn=_active("color")),
+    TdmmSensorEntityDescription(
+        key="active_filament_material",
+        watch=frozenset({"active_tray", "tray_now", "ext_tray", "trays"}),
+        value_fn=_active("material"),
+    ),
+    TdmmSensorEntityDescription(
+        key="active_filament_color",
+        watch=frozenset({"active_tray", "tray_now", "ext_tray", "trays"}),
+        value_fn=_active("color"),
+    ),
     TdmmSensorEntityDescription(
         key="firmware_version",
+        watch=frozenset({"firmware"}),
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
         value_fn=lambda d: d.firmware_ota,
     ),
     TdmmSensorEntityDescription(
-        key="nozzle_type", entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda d: d.nozzle_type
+        key="nozzle_type",
+        watch=frozenset({"nozzle_type"}),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.nozzle_type,
     ),
     TdmmSensorEntityDescription(
         key="nozzle_diameter",
+        watch=frozenset({"nozzle_mm"}),
         entity_category=EntityCategory.DIAGNOSTIC,
         device_class=SensorDeviceClass.DISTANCE,
         native_unit_of_measurement=UnitOfLength.MILLIMETERS,
         value_fn=lambda d: d.nozzle_mm,
     ),
-    TdmmSensorEntityDescription(key="external_spool_material", value_fn=_ext("material")),
-    TdmmSensorEntityDescription(key="external_spool_color", value_fn=_ext("color")),
+    TdmmSensorEntityDescription(
+        key="external_spool_material", watch=frozenset({"ext_tray"}), value_fn=_ext("material")
+    ),
+    TdmmSensorEntityDescription(key="external_spool_color", watch=frozenset({"ext_tray"}), value_fn=_ext("color")),
 )
 PRINTER_SENSORS = SENSOR_DESCRIPTIONS
 
@@ -215,31 +248,39 @@ async def async_setup_entry(
         if desc.exists_fn(coord.printer)
     )
     for coord in entry.runtime_data.coordinators.values():
-        entry.async_on_unload(coord.async_add_listener(_ams_listener(coord, async_add_entities)))
+        entry.async_on_unload(
+            coord.async_add_field_listener(_ams_listener(coord, async_add_entities), frozenset({"ams_units", "trays"}))
+        )
 
 
 def _ams_listener(coord: PrinterCoordinator, async_add_entities: AddConfigEntryEntitiesCallback) -> Callable[[], None]:
     known_keys: set[str] = set()
+
+    def track[E: TdmmSensor](ent: E, k: str) -> E:
+        # Forget the key when the entity goes away (e.g. its device was removed) so a returning unit re-adds it.
+        known_keys.add(k)
+        ent.async_on_remove(lambda: known_keys.discard(k))
+        return ent
 
     def _add_new() -> None:
         data = coord.data
         if data is None:
             return
         new: list[TdmmSensor] = []
-        unit_ids = {u.id for u in data.ams_units} | {t.ams_unit for t in data.trays if t.ams_unit is not None}
+        unit_ids = {u.id for u in data.ams_units}
         for unit_id in sorted(unit_ids):
             for key in ("ams_humidity", "ams_temperature"):
                 if f"ams{unit_id}_{key.removeprefix('ams_')}" not in known_keys:
-                    known_keys.add(f"ams{unit_id}_{key.removeprefix('ams_')}")
-                    new.append(TdmmAmsUnitSensor(coord, _AMS_BY_KEY[key], unit_id))
+                    k = f"ams{unit_id}_{key.removeprefix('ams_')}"
+                    new.append(track(TdmmAmsUnitSensor(coord, _AMS_BY_KEY[key], unit_id), k))
         for tray in data.trays:
-            if tray.ams_unit is None or tray.tray is None:
+            # Trays outside a known unit (external spool: ams_unit 254/255) belong to the printer device.
+            if tray.ams_unit not in unit_ids or tray.tray is None:
                 continue
             for key in _TRAY_FIELDS:
                 k = f"ams{tray.ams_unit}_tray{tray.tray}_{key.removeprefix('tray_')}"
                 if k not in known_keys:
-                    known_keys.add(k)
-                    new.append(TdmmAmsTraySensor(coord, _AMS_BY_KEY[key], tray.ams_unit, tray.tray))
+                    new.append(track(TdmmAmsTraySensor(coord, _AMS_BY_KEY[key], tray.ams_unit, tray.tray), k))
         if new:
             async_add_entities(new)
 
@@ -318,6 +359,9 @@ class TdmmAmsTraySensor(TdmmSensor):
             return None
         return next((t for t in data.trays if t.ams_unit == self._unit_id and t.tray == self._tray_id), None)
 
+    def _watched(self) -> frozenset[str]:
+        return frozenset({"online", f"tray:{self._unit_id}:{self._tray_id}"})
+
     @property
     def available(self) -> bool:
         return super().available and self._tray() is not None
@@ -349,6 +393,9 @@ class TdmmAmsUnitSensor(TdmmSensor):
         self._unit_id = unit_id
         suffix = description.key.removeprefix("ams_")
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{coordinator.printer.id}_ams{unit_id}_{suffix}"
+
+    def _watched(self) -> frozenset[str]:
+        return frozenset({"online", f"ams:{self._unit_id}"})
 
     @property
     def native_value(self) -> StateType:

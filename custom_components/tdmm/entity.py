@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity import EntityDescription
+from homeassistant.helpers.entity import Entity, EntityDescription
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, MANUFACTURER
@@ -17,6 +19,7 @@ from .exceptions import TdmmError, TdmmScopeError
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from datetime import datetime
 
     from .models import AmsUnit, PrinterInfo
 
@@ -34,6 +37,8 @@ class TdmmEntityDescription(EntityDescription):
 
     requires_online: bool = True
     exists_fn: Callable[[PrinterInfo], bool] = lambda _: True
+    # Raw status keys this entity reads; None = refresh on every update. "online" is always added.
+    watch: frozenset[str] | None = None
 
 
 def ams_device_info(coordinator: PrinterCoordinator, unit: AmsUnit) -> DeviceInfo:
@@ -73,6 +78,18 @@ class TdmmEntity(CoordinatorEntity[PrinterCoordinator]):
         self._attr_translation_key = description.key
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{printer.id}_{description.key}"
 
+    def _watched(self) -> frozenset[str] | None:
+        watch = self.entity_description.watch
+        return None if watch is None else watch | {"online"}
+
+    async def async_added_to_hass(self) -> None:
+        # Skip CoordinatorEntity's catch-all listener: subscribe only to the fields we read.
+        # Bypass CoordinatorEntity/BaseCoordinatorEntity (both register the catch-all listener).
+        await Entity.async_added_to_hass(self)
+        self.async_on_remove(
+            self.coordinator.async_add_field_listener(self._handle_coordinator_update, self._watched())
+        )
+
     @property
     def available(self) -> bool:
         data = self.coordinator.data
@@ -102,3 +119,57 @@ class TdmmEntity(CoordinatorEntity[PrinterCoordinator]):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="missing_control_scope") from err
         except TdmmError as err:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="command_failed") from err
+
+
+_UNSET: Any = object()
+
+
+class TdmmControlEntity(TdmmEntity):
+    """Entity whose commands show the target value until the printer confirms it or the hold time passes."""
+
+    _held: Any = _UNSET
+    _hold_cancel: CALLBACK_TYPE | None = None
+    _removed: bool = False
+
+    def _live_value(self) -> Any:
+        """The value reported by the printer."""
+        raise NotImplementedError
+
+    def _value(self) -> Any:
+        """Held target if any, else the live value."""
+        return self._live_value() if self._held is _UNSET else self._held
+
+    def _clear_hold(self) -> None:
+        self._held = _UNSET
+        if self._hold_cancel is not None:
+            self._hold_cancel()
+            self._hold_cancel = None
+
+    @callback
+    def _expire_hold(self, _now: datetime) -> None:
+        self._hold_cancel = None
+        self._clear_hold()
+        self.async_write_ha_state()
+
+    async def _async_control(self, coro: Awaitable[None], target: Any) -> None:
+        """Run a command; on success hold ``target`` locally (a 202 counts as success)."""
+        self._clear_hold()
+        await self._async_call(coro)
+        if self._removed or self.hass is None:
+            return
+        if self._live_value() == target:
+            return
+        self._held = target
+        self._hold_cancel = async_call_later(self.hass, self.coordinator.echo_hold_s, self._expire_hold)
+        self.async_write_ha_state()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        if self._held is not _UNSET and self._live_value() == self._held:
+            self._clear_hold()
+        super()._handle_coordinator_update()
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._removed = True
+        self._clear_hold()
+        await super().async_will_remove_from_hass()

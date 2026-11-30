@@ -49,5 +49,8 @@ async def async_setup_entry(
 class TdmmButton(TdmmEntity, ButtonEntity):
     entity_description: TdmmButtonEntityDescription
 
+    def _watched(self) -> frozenset[str]:
+        return frozenset({"online"})  # stateless; only availability changes
+
     async def async_press(self) -> None:
         await self._async_call(self.entity_description.press_fn(self.coordinator.hub.api, self.coordinator.printer.id))

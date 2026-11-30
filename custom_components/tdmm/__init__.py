@@ -6,12 +6,14 @@ from typing import TYPE_CHECKING
 
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import repairs
 from .api import TdmmApiClient
 from .const import CONF_PRINTER_IDS, CONTROL_PLATFORMS, DOMAIN, PLATFORMS
 from .coordinator import PrinterCoordinator, TdmmHub, TdmmRuntime
+from .entity import _device_key
 from .exceptions import TdmmAuthError, TdmmError
 from .frontend import async_register_frontend
 from .sse import EventStream
@@ -19,12 +21,43 @@ from .sse import EventStream
 if TYPE_CHECKING:
     from homeassistant.const import Platform
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.device_registry import DeviceEntry
 
     from .coordinator import TdmmConfigEntry
 
 
 def _platforms(hub: TdmmHub) -> list[Platform]:
     return [*PLATFORMS, *(CONTROL_PLATFORMS if hub.can_control else [])]
+
+
+def _live_identifiers(coord: PrinterCoordinator) -> set[str]:
+    key = _device_key(coord.printer)
+    data = coord.data
+    return {key, *(f"{key}_ams{u.id}" for u in (data.ams_units if data else ()))}
+
+
+def _prune_ams_devices(hass: HomeAssistant, entry: TdmmConfigEntry, coord: PrinterCoordinator) -> None:
+    """Drop AMS devices of this printer that the latest snapshot no longer lists."""
+    # An offline/unknown snapshot carries empty units; only an online one with an explicit list is authoritative.
+    if coord.data is None or not coord.data.online or coord.raw is None or "ams_units" not in coord.raw:
+        return
+    live = _live_identifiers(coord)
+    prefix = f"{_device_key(coord.printer)}_ams"
+    reg = dr.async_get(hass)
+    for dev in dr.async_entries_for_config_entry(reg, entry.entry_id):
+        ids = {i for d, i in dev.identifiers if d == DOMAIN}
+        if any(i.startswith(prefix) and i[len(prefix) :].isdigit() for i in ids) and not ids & live:
+            reg.async_update_device(dev.id, remove_config_entry_id=entry.entry_id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: TdmmConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Allow removing only devices that current data no longer backs."""
+    live: set[str] = set()
+    for coord in entry.runtime_data.coordinators.values():
+        live |= _live_identifiers(coord)
+    return not any(d == DOMAIN and i in live for d, i in device_entry.identifiers)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: TdmmConfigEntry) -> bool:
@@ -58,6 +91,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: TdmmConfigEntry) -> bool
 
     hub.stream = EventStream(hass, entry, hub, coordinators, on_auth_failed=_auth_failed, on_connected=_connected)
     await hass.config_entries.async_forward_entry_setups(entry, _platforms(hub))
+    for coord in coordinators.values():
+        entry.async_on_unload(
+            coord.async_add_field_listener(
+                lambda c=coord: _prune_ams_devices(hass, entry, c),  # type: ignore[misc]
+                frozenset({"ams_units"}),
+            )
+        )
     await async_register_frontend(hass)
     hub.stream.start()
     return True

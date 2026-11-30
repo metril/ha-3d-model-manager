@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from functools import partial
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
@@ -11,7 +10,6 @@ from homeassistant.const import Platform
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.tdmm.const import DOMAIN
-from custom_components.tdmm.sse import EventStream
 
 from .conftest import setup_integration, until
 
@@ -49,10 +47,8 @@ async def test_issue_cleared_on_successful_connect(hass: HomeAssistant, fake_tdm
     iid = f"{entry.entry_id}_invalid_api_key"
     assert _issue(hass, iid) is not None
     del fake_tdmm.overrides["ping"]
-    # on_connected fires once the snapshot window closes; shrink it.
-    with patch("custom_components.tdmm.EventStream", partial(EventStream, snapshot_timeout=0.05)):
-        await hass.config_entries.async_reload(entry.entry_id)
-        await until(lambda: _issue(hass, iid) is None)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await until(lambda: _issue(hass, iid) is None)
     assert entry.state is ConfigEntryState.LOADED
 
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.fan import FanEntity, FanEntityDescription, FanEntityFeature
 
-from .entity import TdmmEntity, TdmmEntityDescription
+from .entity import TdmmControlEntity, TdmmEntityDescription
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -28,15 +28,17 @@ class TdmmFanDescription(TdmmEntityDescription, FanEntityDescription):
 
 
 FAN_DESCRIPTIONS: tuple[TdmmFanDescription, ...] = (
-    TdmmFanDescription(key="part_fan", fan="part", pct_fn=lambda d: d.fan_part_pct),
+    TdmmFanDescription(key="part_fan", watch=frozenset({"fan_part_pct"}), fan="part", pct_fn=lambda d: d.fan_part_pct),
     TdmmFanDescription(
         key="aux_fan",
+        watch=frozenset({"fan_aux_pct"}),
         fan="aux",
         exists_fn=lambda p: p.capabilities.aux_fan,
         pct_fn=lambda d: d.fan_aux_pct,
     ),
     TdmmFanDescription(
         key="chamber_fan",
+        watch=frozenset({"fan_chamber_pct"}),
         fan="chamber",
         exists_fn=lambda p: p.capabilities.chamber_fan,
         pct_fn=lambda d: d.fan_chamber_pct,
@@ -55,18 +57,21 @@ async def async_setup_entry(
     )
 
 
-class TdmmFan(TdmmEntity, FanEntity):
+class TdmmFan(TdmmControlEntity, FanEntity):
     entity_description: TdmmFanDescription
     _attr_supported_features = FanEntityFeature.SET_SPEED | FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF
 
-    @property
-    def percentage(self) -> int | None:
+    def _live_value(self) -> int | None:
         data = self.coordinator.data
         return None if data is None else self.entity_description.pct_fn(data)
 
+    @property
+    def percentage(self) -> int | None:
+        return self._value()
+
     async def _set(self, pct: int) -> None:
         body = {"fan": self.entity_description.fan, "pct": pct}
-        await self._async_call(self.coordinator.hub.api.control(self.coordinator.printer.id, "fan", body))
+        await self._async_control(self.coordinator.hub.api.control(self.coordinator.printer.id, "fan", body), pct)
 
     async def async_set_percentage(self, percentage: int) -> None:
         await self._set(percentage)

@@ -34,7 +34,7 @@ def _raw() -> dict[str, Any]:
     return json.loads((FIX / "status_printing.json").read_text())
 
 
-async def _until(cond: Callable[[], bool], timeout: float = 5.0) -> None:
+async def _until(cond: Callable[[], bool], timeout: float = 20.0) -> None:
     async with asyncio.timeout(timeout):
         while not cond():
             await asyncio.sleep(0.005)
@@ -52,7 +52,7 @@ class Harness:
 
     async def sleep(self, delay: float) -> None:
         self.delays.append(delay)
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0)
 
 
 async def _make(
@@ -71,7 +71,6 @@ async def _make(
         h.api.sse_sock_read = sock_read
     h.hub = TdmmHub(h.api, PingResult(key_id=1, scopes=frozenset({"read"})))
     h.coords = {i: PrinterCoordinator(hass, entry, h.hub, PrinterInfo(id=i, name=f"P{i}")) for i in ids}
-    kw.setdefault("snapshot_timeout", 10.0)
     h.stream = EventStream(
         hass,
         entry,
@@ -125,7 +124,7 @@ async def test_identical_status_no_listener_call(fake_tdmm, started) -> None:
     h = await started()
     await _until(lambda: h.coords[1].data is not None)
     cb = MagicMock()
-    h.coords[1].async_add_listener(cb)
+    h.coords[1].async_add_field_listener(cb, None)
     await fake_tdmm.push("printer.status", {"printer_id": 1, "status": _raw()})
     await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"mc_percent": 42}})
     await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"mc_percent": 43}})
@@ -156,26 +155,9 @@ async def test_unknown_printer_dropped(fake_tdmm, started) -> None:
     assert h.stream.running
 
 
-async def test_fallback_status_after_timeout(fake_tdmm, started) -> None:
-    fake_tdmm.snapshot_on_connect = False
-    fake_tdmm.statuses[1] = _raw()
-    h = await started(snapshot_timeout=0.05)
-    await _until(lambda: h.connected.call_count == 1)
-    assert h.coords[1].data.mc_percent == 42
-    assert fake_tdmm.requests[STATUS_PATH] == 1
-
-
-async def test_fallback_404_is_tolerated(fake_tdmm, started) -> None:
-    fake_tdmm.snapshot_on_connect = False
-    h = await started(snapshot_timeout=0.05)
-    await _until(lambda: h.connected.call_count == 1)
-    assert h.coords[1].raw is None
-    assert h.stream.running
-
-
 async def test_no_status_calls_when_snapshot_arrives(fake_tdmm, started) -> None:
     fake_tdmm.statuses[1] = _raw()
-    h = await started(snapshot_timeout=0.05)
+    h = await started()
     await _until(lambda: h.connected.call_count == 1)
     assert fake_tdmm.requests[STATUS_PATH] == 0
 
@@ -253,13 +235,13 @@ async def test_identical_snapshot_after_reconnect_notifies(fake_tdmm, started) -
 
 async def test_backoff_resets_after_stable(fake_tdmm, started) -> None:
     fake_tdmm.snapshot_on_connect = False
-    h = await started(stable_after=0.15)
+    h = await started(stable_after=1e9)  # never stable until we say so
     await _until(lambda: h.hub.connected)
     await fake_tdmm.drop_streams()  # unstable
     await _until(lambda: h.stream.stats.connects == 2)
     await fake_tdmm.drop_streams()  # unstable
     await _until(lambda: h.stream.stats.connects == 3)
-    await asyncio.sleep(0.25)  # stable
+    h.stream._stable_after = 0.0  # current connection counts as stable
     await fake_tdmm.drop_streams()
     await _until(lambda: len(h.delays) == 3)
     assert h.delays == [1.0, 2.0, 1.0]
@@ -346,49 +328,13 @@ async def test_listener_exception_does_not_kill_stream(fake_tdmm, started) -> No
 
 
 async def test_on_connected_exception_does_not_kill_stream(fake_tdmm, started) -> None:
-    fake_tdmm.snapshot_on_connect = False
-    h = await started(snapshot_timeout=0.05)
+    fake_tdmm.statuses[1] = _raw()
+    h = await started()
     h.connected.side_effect = RuntimeError("cb")
     await _until(lambda: h.connected.call_count == 1)
     await fake_tdmm.drop_streams()
     await _until(lambda: h.stream.stats.connects == 2)
     assert h.stream.running
-
-
-async def test_stop_during_fallback_wait_does_not_reconnect(hass, fake_tdmm, monkeypatch) -> None:
-    fake_tdmm.snapshot_on_connect = False
-    h = await _make(hass, fake_tdmm, snapshot_timeout=30.0)
-    cancelling = asyncio.Event()
-
-    async def slow_fallback(resp: Any) -> None:
-        try:
-            await asyncio.sleep(30)
-        except asyncio.CancelledError:
-            cancelling.set()
-            await asyncio.sleep(0.2)  # slow cleanup keeps the stream task awaiting the fallback
-            raise
-
-    monkeypatch.setattr(h.stream, "_fallback", slow_fallback)
-    h.stream.start()
-    await _until(lambda: h.hub.connected)
-    await fake_tdmm.drop_streams()
-    await asyncio.wait_for(cancelling.wait(), 5)
-    async with asyncio.timeout(3):
-        await h.stream.stop()
-    assert h.stream.stats.connects == 1
-    assert not h.stream.running
-    assert fake_tdmm.requests["/api/events"] == 1
-
-
-async def test_fallback_401_calls_auth_failed_once(fake_tdmm, started) -> None:
-    fake_tdmm.snapshot_on_connect = False
-    fake_tdmm.overrides["status[1]"] = (401, {})
-    h = await started(snapshot_timeout=0.05)
-    await _until(lambda: not h.stream.running)
-    await asyncio.sleep(0.1)
-    h.auth_failed.assert_called_once()
-    h.connected.assert_not_called()
-    assert fake_tdmm.requests["/api/events"] == 1
 
 
 async def test_listener_exception_on_disconnect_does_not_kill_stream(fake_tdmm, started) -> None:
@@ -405,3 +351,26 @@ async def test_listener_exception_on_disconnect_does_not_kill_stream(fake_tdmm, 
     await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"mc_percent": 77}})
     await _until(lambda: h.coords[1].raw is not None and h.coords[1].raw["mc_percent"] == 77)
     assert h.stream.running
+
+
+async def test_no_status_calls_after_reconnect_without_snapshot(fake_tdmm, started) -> None:
+    fake_tdmm.snapshot_on_connect = False
+    h = await started()
+    await _until(lambda: h.stream.stats.connects == 1)
+    await fake_tdmm.drop_streams()
+    await _until(lambda: h.stream.stats.connects == 2)
+    for _ in range(50):
+        await asyncio.sleep(0)
+    assert fake_tdmm.requests[STATUS_PATH] == 0
+    assert h.coords[1].raw is None
+    h.connected.assert_not_called()
+
+
+async def test_delta_without_snapshot_warns_once(fake_tdmm, started, caplog) -> None:
+    fake_tdmm.snapshot_on_connect = False
+    h = await started()
+    await _until(lambda: h.stream.stats.connects == 1)
+    for pct in (1, 2):
+        await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"mc_percent": pct}})
+    await _until(lambda: h.stream.stats.events == 2)
+    assert sum("no snapshot received" in r.getMessage() for r in caplog.records) == 1

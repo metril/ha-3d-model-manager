@@ -29,7 +29,9 @@ class TdmmCameraDescription(TdmmEntityDescription):
 
 
 CAMERA_DESCRIPTIONS: tuple[TdmmCameraDescription, ...] = (
-    TdmmCameraDescription(key="camera", exists_fn=lambda p: p.capabilities.camera != "none"),
+    TdmmCameraDescription(
+        key="camera", watch=frozenset({"camera_state"}), exists_fn=lambda p: p.capabilities.camera != "none"
+    ),
 )
 
 

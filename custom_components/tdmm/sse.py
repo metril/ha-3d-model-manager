@@ -154,7 +154,6 @@ class EventStream:
         *,
         on_auth_failed: Callable[[], None],
         on_connected: Callable[[], None],
-        snapshot_timeout: float = 10.0,
         stable_after: float = 60.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         rand: Callable[[], float] = random.random,
@@ -165,12 +164,13 @@ class EventStream:
         self._coordinators = coordinators
         self._on_auth_failed = on_auth_failed
         self._on_connected = on_connected
-        self._snapshot_timeout = snapshot_timeout
+        self._announced = False
         self._stable_after = stable_after
         self._sleep = sleep
         self._rand = rand
         self._task: asyncio.Task[None] | None = None
         self._retry_ms: int | None = None
+        self._warned_no_snapshot: set[int] = set()
         # Terminal: ends the loop. A reauth creates a new EventStream, so it is never reset.
         self._auth_failed = False
         self.stats = StreamStats()
@@ -254,7 +254,8 @@ class EventStream:
         self._hub.connected = True
         parser = SseParser()
         parser.retry_ms = self._retry_ms
-        fallback = asyncio.create_task(self._fallback(resp))
+        self._announced = False
+        self._warned_no_snapshot = set()
         try:
             async for chunk in resp.content.iter_any():
                 for ev in parser.feed(chunk):
@@ -265,34 +266,6 @@ class EventStream:
                 self._retry_ms = parser.retry_ms
         finally:
             self._retry_ms = parser.retry_ms
-            fallback.cancel()
-            try:
-                await fallback
-            except asyncio.CancelledError:
-                task = asyncio.current_task()
-                if task is not None and task.cancelling():
-                    raise  # our own cancellation, not the fallback's
-            except Exception:
-                _LOGGER.exception("Snapshot fallback failed")
-
-    async def _fallback(self, resp: aiohttp.ClientResponse) -> None:
-        """If no snapshot arrives in time, fetch one /status per missing printer."""
-        await asyncio.sleep(self._snapshot_timeout)
-        for pid, coord in self._coordinators.items():
-            if coord.raw is not None:
-                continue
-            try:
-                raw = await self._hub.api.status(pid)
-            except TdmmAuthError:
-                self._auth_failed = True
-                resp.close()
-                return
-            except TdmmError as err:
-                _LOGGER.debug("Fallback status for printer %s failed: %s", pid, err)
-                continue
-            if coord.raw is None and isinstance(raw, dict):
-                coord.apply_snapshot(raw)
-        self._on_connected()
 
     def _dispatch(self, ev: SseEvent) -> None:
         try:
@@ -305,6 +278,9 @@ class EventStream:
         if kind not in ("printer.status", "printer.delta", "print_job.updated"):
             return
         self.stats.events += 1
+        if not self._announced:
+            self._announced = True
+            self._on_connected()
         self.stats.last_event_at = dt_util.utcnow()
         if kind == "print_job.updated":
             data = {k: v for k, v in payload.items() if k != "type"}
@@ -314,7 +290,14 @@ class EventStream:
         if coord is None:
             _LOGGER.debug("Dropping %s for unknown printer %s", kind, payload.get("printer_id"))
             return
+        if kind == "printer.status":
+            coord.set_echo_hold(payload.get("echo_hold_s"))
         if kind == "printer.status" and isinstance(payload.get("status"), dict):
             coord.apply_snapshot(payload["status"])
         elif kind == "printer.delta" and isinstance(payload.get("patch"), dict):
+            if coord.raw is None and coord.printer.id not in self._warned_no_snapshot:
+                self._warned_no_snapshot.add(coord.printer.id)
+                _LOGGER.warning(
+                    "Dropping delta for printer %s: no snapshot received yet on this connection", coord.printer.id
+                )
             coord.apply_delta(payload["patch"])

@@ -25,7 +25,9 @@ class TdmmImageDescription(TdmmEntityDescription):
     """Image description."""
 
 
-IMAGE_DESCRIPTIONS: tuple[TdmmImageDescription, ...] = (TdmmImageDescription(key="print_thumbnail"),)
+IMAGE_DESCRIPTIONS: tuple[TdmmImageDescription, ...] = (
+    TdmmImageDescription(key="print_thumbnail", watch=frozenset({"print_thumbnail_key"})),
+)
 
 
 async def async_setup_entry(

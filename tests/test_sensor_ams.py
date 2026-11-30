@@ -92,7 +92,7 @@ async def test_ams_device_via_printer(
 
 async def test_ams_identifier_without_serial_uses_printer_id(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
     fake_tdmm.printers = [{"id": 1, "name": "A1"}]
-    fake_tdmm.statuses[1] = _raw(with_unit=False)
+    fake_tdmm.statuses[1] = _raw(serial=None)
     await setup_integration(hass, fake_tdmm)
     await _ready(hass)
     assert get_device(hass, (DOMAIN, "1_ams0")) is not None
