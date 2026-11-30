@@ -235,6 +235,41 @@ AMS_DESCRIPTIONS: tuple[TdmmSensorEntityDescription, ...] = (
     TdmmSensorEntityDescription(key="ams_temperature", value_fn=_none, **_TEMP),
 )
 _AMS_BY_KEY = {d.key: d for d in AMS_DESCRIPTIONS}
+
+# Measured fan speeds; each is created only once 3DMM reports its field (absent on older backends / fanless models).
+FAN_ACTUAL_DESCRIPTIONS: tuple[TdmmSensorEntityDescription, ...] = tuple(
+    TdmmSensorEntityDescription(
+        key=f"{fan}_fan_actual_speed",
+        watch=frozenset({f"fan_{fan}_actual_pct"}),
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d, f=f"fan_{fan}_actual_pct": getattr(d, f),
+    )
+    for fan in ("part", "aux", "chamber")
+)
+_FAN_ACTUAL_FIELDS = frozenset(f for d in FAN_ACTUAL_DESCRIPTIONS for f in d.watch or ())
+
+
+def _fan_actual_listener(
+    coord: PrinterCoordinator, async_add_entities: AddConfigEntryEntitiesCallback
+) -> Callable[[], None]:
+    added: set[str] = set()
+
+    def _add_new() -> None:
+        raw = coord.raw or {}
+        new = [
+            TdmmSensor(coord, d)
+            for d in FAN_ACTUAL_DESCRIPTIONS
+            if d.key not in added and any(raw.get(f) is not None for f in d.watch or ())
+        ]
+        added.update(e.entity_description.key for e in new)
+        if new:
+            async_add_entities(new)
+
+    _add_new()
+    return _add_new
+
+
 _TRAY_FIELDS = {"tray_material": "material", "tray_color": "color", "tray_remaining": "remain_pct"}
 
 
@@ -250,6 +285,9 @@ async def async_setup_entry(
     for coord in entry.runtime_data.coordinators.values():
         entry.async_on_unload(
             coord.async_add_field_listener(_ams_listener(coord, async_add_entities), frozenset({"ams_units", "trays"}))
+        )
+        entry.async_on_unload(
+            coord.async_add_field_listener(_fan_actual_listener(coord, async_add_entities), _FAN_ACTUAL_FIELDS)
         )
 
 
