@@ -50,8 +50,15 @@ def _sync_ams_units(hass: HomeAssistant, entry: TdmmConfigEntry, coord: PrinterC
     key = _device_key(coord.printer)
     dreg = dr.async_get(hass)
     ereg = er.async_get(hass)
+    # Look up this entry's own devices (version-independent; async_get_device(identifiers=) is deprecated).
+    by_ident = {
+        i: d
+        for d in dr.async_entries_for_config_entry(dreg, entry.entry_id)
+        for dom, i in d.identifiers
+        if dom == DOMAIN
+    }
     for unit in coord.data.ams_units:
-        dev = dreg.async_get_device(identifiers={(DOMAIN, f"{key}_ams{unit.id}")})
+        dev = by_ident.get(f"{key}_ams{unit.id}")
         if dev is not None:
             changes: dict[str, str] = {}
             if (unit.model or "AMS") != dev.model:

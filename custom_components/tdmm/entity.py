@@ -140,6 +140,7 @@ class TdmmControlEntity(TdmmEntity):
     _held: Any = _UNSET
     _hold_cancel: CALLBACK_TYPE | None = None
     _removed: bool = False
+    _seq: int = 0  # latest command; an older in-flight command must not touch a newer one's hold
 
     def _live_value(self) -> Any:
         """The value reported by the printer."""
@@ -161,23 +162,33 @@ class TdmmControlEntity(TdmmEntity):
         self._clear_hold()
         self.async_write_ha_state()
 
-    async def _async_control(self, coro: Awaitable[None], target: Any) -> None:
-        """Run a command; on success hold ``target`` locally (a 202 counts as success)."""
+    def _arm_hold(self, target: Any) -> None:
         self._clear_hold()
-        await self._async_call(coro)
-        if self._removed or self.hass is None:
-            return
-        if self._live_value() == target:
-            return
         self._held = target
         self._hold_cancel = async_call_later(self.hass, self.coordinator.echo_hold_s, self._expire_hold)
-        self.async_write_ha_state()
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        if self._held is not _UNSET and self._live_value() == self._held:
+    async def _async_control(self, coro: Awaitable[None], target: Any) -> None:
+        """Show ``target`` at once, run the command, and keep showing it for the full hold (a 202 counts as success).
+
+        Printer reports during the hold are ignored, so a stale echo cannot flip the entity back; an error reverts.
+        """
+        self._seq += 1
+        seq = self._seq
+        self._arm_hold(target)
+        self.async_write_ha_state()
+        try:
+            await self._async_call(coro)
+        except BaseException:
+            if seq == self._seq:
+                self._clear_hold()
+                if not self._removed and self.hass is not None:
+                    self.async_write_ha_state()
+            raise
+        if self._removed or self.hass is None:
             self._clear_hold()
-        super()._handle_coordinator_update()
+            return
+        if seq == self._seq:
+            self._arm_hold(target)  # restart: the hold covers echo_hold_s after the command was accepted
 
     async def async_will_remove_from_hass(self) -> None:
         self._removed = True
