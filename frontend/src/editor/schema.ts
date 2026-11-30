@@ -8,7 +8,7 @@ const select = (options: string[], multiple = false) => ({
   select: { mode: "dropdown", multiple, options: options.map((value) => ({ value, label: value[0]!.toUpperCase() + value.slice(1) })) },
 });
 
-export function editorSchema(kind: CardKind): HaFormSchema[] {
+export function editorSchema(kind: CardKind, amsOptions: { value: string; label: string }[] = []): HaFormSchema[] {
   const schema: HaFormSchema[] = [
     {
       name: "device_id",
@@ -28,6 +28,12 @@ export function editorSchema(kind: CardKind): HaFormSchema[] {
       { name: "variant", selector: select(["compact", "wide"]) },
       { name: "name", selector: text },
       { name: "tap_action", selector: { ui_action: {} } },
+    );
+  }
+  if (kind === "spools" || kind === "printer-popup") {
+    schema.push(
+      { name: "ams_devices", selector: { select: { mode: "list", multiple: true, options: amsOptions } } },
+      { name: "show_external", selector: { boolean: {} } },
     );
   }
   const dark = isDark(kind);

@@ -17,6 +17,7 @@ export interface EntityRegistryDisplayEntry {
 export interface DeviceRegistryEntry {
   id: string;
   name?: string;
+  name_by_user?: string | null;
   model?: string;
   via_device_id?: string | null;
 }

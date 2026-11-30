@@ -1,6 +1,6 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 import type { DarkCtx, SpoolSel } from "../contracts.ts";
-import { renderSpools } from "../ui/spools.ts";
+import { externalInfo, filterUnits, renderSpools, visibleSel } from "../ui/spools.ts";
 import { renderCamera } from "../ui/camera.ts";
 import { renderControlBar, type ControlProps } from "../ui/control-bar.ts";
 import { renderHeader, type HeaderProps } from "../ui/header.ts";
@@ -18,8 +18,10 @@ export function renderMainView(ctx: DarkCtx, p: MainProps): TemplateResult {
   const hero = renderHero(ctx, p.pausedFor);
   const cam = renderCamera(ctx, p.camOverride);
   const tiles = renderTiles(ctx);
-  const spools = ctx.resolved.ams.length > 0
-    ? html`<div class="o-spools">${renderSpools(ctx, ctx.resolved.ams, p.selected, p.onPick)}</div>`
+  const units = filterUnits(ctx);
+  const showExt = ctx.config.show_external && !!externalInfo(ctx);
+  const spools = units.length > 0 || (ctx.resolved.ams.length > 0 && showExt)
+    ? html`<div class="o-spools">${renderSpools(ctx, units, visibleSel(p.selected, units, showExt), p.onPick)}</div>`
     : nothing;
   const ctl = renderControlBar(ctx, p);
   return html`<div class="o-main ${p.wide ? "wide" : ""}">

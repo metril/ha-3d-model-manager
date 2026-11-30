@@ -1,5 +1,5 @@
 import { CARD_TYPES, type CardKind, type TdmmCardConfig } from "./config.ts";
-import type { HomeAssistant } from "./ha-types.js";
+import type { DeviceRegistryEntry, HomeAssistant } from "./ha-types.js";
 
 export type EntityKey =
   | "print_state" | "progress" | "remaining_time" | "end_time" | "current_layer" | "total_layers"
@@ -66,6 +66,10 @@ export interface AmsSlotEntities {
 
 export interface AmsUnitEntities {
   unit: number;
+  /** HA device id of the AMS unit device. */
+  deviceId?: string;
+  /** Device name without the printer name prefix. */
+  name?: string;
   humidity?: string;
   temperature?: string;
   slots: AmsSlotEntities[];
@@ -88,6 +92,15 @@ const num = (v: unknown): number | undefined => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
   return Number.isFinite(n) ? n : undefined;
 };
+
+/** Device display name (`name_by_user ?? name`) minus a leading printer-name prefix. */
+export function amsDeviceName(dev: DeviceRegistryEntry, printerName?: string): string | undefined {
+  const n = (dev.name_by_user || dev.name || "").trim();
+  if (!n) return undefined;
+  const p = printerName?.trim();
+  if (p && n.length > p.length && n.toLowerCase().startsWith(`${p.toLowerCase()} `)) return n.slice(p.length + 1).trim();
+  return n;
+}
 
 export function resolveEntities(hass: HomeAssistant, deviceId: string): ResolvedEntities {
   const result: ResolvedEntities = { deviceFound: !!hass.devices?.[deviceId], byKey: {}, ams: [], unresolved: [] };
@@ -151,6 +164,15 @@ export function resolveEntities(hass: HomeAssistant, deviceId: string): Resolved
     }
   }
 
+  for (const u of units.values()) {
+    const ids = [u.humidity, u.temperature, ...u.slots.flatMap((s) => [s.material, s.color, s.remaining])];
+    const devId = ids.map((id) => (id ? hass.entities[id]?.device_id : undefined)).find((d) => !!d);
+    const dev = devId ? hass.devices[devId] : undefined;
+    if (devId && dev) {
+      u.deviceId = devId;
+      u.name = amsDeviceName(dev, hass.devices[deviceId]?.name);
+    }
+  }
   result.ams = [...units.values()].sort((a, b) => a.unit - b.unit);
   for (const u of result.ams) u.slots.sort((a, b) => a.slot - b.slot);
   return result;
