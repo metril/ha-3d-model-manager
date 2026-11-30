@@ -180,6 +180,15 @@
       },
       "ams_temperature": {
         "name": "Temperature"
+      },
+      "part_fan_actual_speed": {
+        "name": "Part fan actual speed"
+      },
+      "aux_fan_actual_speed": {
+        "name": "Aux fan actual speed"
+      },
+      "chamber_fan_actual_speed": {
+        "name": "Chamber fan actual speed"
       }
     },
     "camera": {

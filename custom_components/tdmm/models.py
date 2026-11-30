@@ -198,6 +198,10 @@ class PrinterStatus:
     fan_part_pct: int | None = None
     fan_aux_pct: int | None = None
     fan_chamber_pct: int | None = None
+    # 3DMM >= 0.28: measured fan speeds (the *_pct fields are the commanded/held setpoint)
+    fan_part_actual_pct: int | None = None
+    fan_aux_actual_pct: int | None = None
+    fan_chamber_actual_pct: int | None = None
     light_on: bool | None = None
     speed_level: int | None = None
     stage: str | None = None
