@@ -34,19 +34,48 @@ async def _off(hass: HomeAssistant) -> None:
     await hass.services.async_call("light", "turn_off", {"entity_id": LIGHT}, blocking=True)
 
 
-async def test_hold_shows_target_then_clears_on_matching_sse(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+async def test_hold_ignores_stale_echo_for_full_window(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    """match -> stale -> match stays on the commanded value; live shows again only after the hold."""
     await _ready(hass, fake_tdmm)
     await _off(hass)
     assert hass.states.get(LIGHT).state == "off"
-    # Non-matching update keeps the hold.
-    await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"mc_percent": 50}})
-    await until(lambda: hass.states.get("sensor.a1_progress").state == "50")
-    assert hass.states.get(LIGHT).state == "off"
-    await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"light_on": False}})
+    for n, on in enumerate((False, True, False, True)):  # matching, stale, matching, stale
+        pct = 40 + n  # sentinel: wait until the delta has been applied
+        await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"light_on": on, "mc_percent": pct}})
+        await until(lambda pct=pct: hass.states.get("sensor.a1_progress").state == str(pct))
+        assert hass.states.get(LIGHT).state == "off"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=4))
     await hass.async_block_till_done()
-    # Hold cleared: a later live change shows through.
-    await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"light_on": True}})
-    await until(lambda: hass.states.get(LIGHT).state == "on")
+    assert hass.states.get(LIGHT).state == "on"  # live value (last report) after expiry
+
+
+async def test_target_shown_before_command_returns(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    await _ready(hass, fake_tdmm)
+    ent = hass.data["light"].get_entity(LIGHT)
+    seen: list[str] = []
+
+    async def slow_ok() -> None:
+        seen.append(hass.states.get(LIGHT).state)
+
+    await ent._async_control(slow_ok(), False)
+    assert seen == ["off"]
+    assert hass.states.get(LIGHT).state == "off"
+
+
+async def test_error_reverts_immediately(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    await _ready(hass, fake_tdmm)
+    ent = hass.data["light"].get_entity(LIGHT)
+    seen: list[str] = []
+
+    async def fail() -> None:
+        seen.append(hass.states.get(LIGHT).state)
+        raise HomeAssistantError("boom")
+
+    with pytest.raises(HomeAssistantError):
+        await ent._async_control(fail(), False)
+    assert seen == ["off"]
+    assert hass.states.get(LIGHT).state == "on"
+    assert ent._hold_cancel is None
 
 
 async def test_hold_expires_after_hold(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
