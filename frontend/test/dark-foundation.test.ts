@@ -44,6 +44,11 @@ describe("gating", () => {
     expect(cameraMode("finished", true)).toBe("last");
     expect(cameraMode("idle", true)).toBe("hidden");
     expect(cameraMode("printing", false)).toBe("hidden");
+    expect(cameraMode("printing", true, false)).toBe("hidden");
+    expect(cameraMode("idle", true, true)).toBe("live");
+    expect(cameraMode("finished", true, true)).toBe("live");
+    expect(cameraMode("offline", true, true)).toBe("hidden");
+    expect(cameraMode("idle", false, true)).toBe("hidden");
     expect(controlsEnabled("printing")).toEqual({ pause: true, resume: false, stop: true, home: false, speed: false });
     expect(controlsEnabled("paused").resume).toBe(true);
     expect(controlsEnabled("idle")).toMatchObject({ home: true, speed: true, stop: false });

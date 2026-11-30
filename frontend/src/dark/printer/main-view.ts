@@ -1,4 +1,4 @@
-import { css, html, type TemplateResult } from "lit";
+import { css, html, nothing, type TemplateResult } from "lit";
 import type { DarkCtx, SpoolSel } from "../contracts.ts";
 import { renderSpools } from "../ui/spools.ts";
 import { renderCamera } from "../ui/camera.ts";
@@ -16,9 +16,11 @@ export interface MainProps extends HeaderProps, ControlProps {
 /** Wide (>= 700px): hero + camera left; tiles, spools, controls right. Narrow: single column stack. */
 export function renderMainView(ctx: DarkCtx, p: MainProps): TemplateResult {
   const hero = renderHero(ctx, p.pausedFor);
-  const cam = renderCamera(ctx);
+  const cam = renderCamera(ctx, p.camOverride);
   const tiles = renderTiles(ctx);
-  const spools = renderSpools(ctx, ctx.resolved.ams, p.selected, p.onPick);
+  const spools = ctx.resolved.ams.length > 0
+    ? html`<div class="o-spools">${renderSpools(ctx, ctx.resolved.ams, p.selected, p.onPick)}</div>`
+    : nothing;
   const ctl = renderControlBar(ctx, p);
   return html`<div class="o-main ${p.wide ? "wide" : ""}">
     ${renderHeader(ctx, p)}
@@ -32,4 +34,8 @@ export const mainStyles = css`
   .o-main { display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--_tdmm-surface-1); color: var(--_tdmm-text); }
   .o-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
   .o-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .o-spools .olp-spools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .o-spools .olp-spool { min-width: 0; width: 100%; }
+  .o-spools .olp-spool.gap { margin-left: 0; }
+  .o-spools .olp-spool svg { width: 100%; max-width: 72px; height: auto; }
 `;
