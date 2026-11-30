@@ -23,7 +23,7 @@ from homeassistant.const import (
 )
 from homeassistant.util import dt as dt_util
 
-from .entity import TdmmEntity, TdmmEntityDescription, ams_device_info
+from .entity import AMS_UNIT_FEATURE, TdmmEntity, TdmmEntityDescription, ams_device_info
 from .models import AmsUnit
 
 if TYPE_CHECKING:
@@ -267,11 +267,13 @@ def _ams_listener(coord: PrinterCoordinator, async_add_entities: AddConfigEntryE
         if data is None:
             return
         new: list[TdmmSensor] = []
-        unit_ids = {u.id for u in data.ams_units}
+        unit_by_id = {u.id: u for u in data.ams_units}
+        unit_ids = set(unit_by_id)
         for unit_id in sorted(unit_ids):
-            for key in ("ams_humidity", "ams_temperature"):
-                if f"ams{unit_id}_{key.removeprefix('ams_')}" not in known_keys:
-                    k = f"ams{unit_id}_{key.removeprefix('ams_')}"
+            unit = unit_by_id[unit_id]
+            for key, feature in AMS_UNIT_FEATURE.items():
+                k = f"ams{unit_id}_{key.removeprefix('ams_')}"
+                if k not in known_keys and unit.has_feature(feature):
                     new.append(track(TdmmAmsUnitSensor(coord, _AMS_BY_KEY[key], unit_id), k))
         for tray in data.trays:
             # Trays outside a known unit (external spool: ams_unit 254/255) belong to the printer device.
@@ -330,6 +332,12 @@ class TdmmEndTimeSensor(TdmmSensor):
         return self._cache[1]
 
 
+def _unit_type(coord: PrinterCoordinator, unit_id: int) -> str | None:
+    data = coord.data
+    unit = next((u for u in data.ams_units if u.id == unit_id), None) if data else None
+    return unit.type if unit else None
+
+
 def _ams_device(coord: PrinterCoordinator, unit_id: int) -> DeviceInfo:
     data = coord.data
     unit = next((u for u in data.ams_units if u.id == unit_id), None) if data else None
@@ -360,7 +368,7 @@ class TdmmAmsTraySensor(TdmmSensor):
         return next((t for t in data.trays if t.ams_unit == self._unit_id and t.tray == self._tray_id), None)
 
     def _watched(self) -> frozenset[str]:
-        return frozenset({"online", f"tray:{self._unit_id}:{self._tray_id}"})
+        return frozenset({"online", f"tray:{self._unit_id}:{self._tray_id}", f"ams:{self._unit_id}"})
 
     @property
     def available(self) -> bool:
@@ -382,7 +390,11 @@ class TdmmAmsTraySensor(TdmmSensor):
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
-        return {"ams_unit": self._unit_id, "slot": self._tray_id + 1}
+        return {
+            "ams_unit": self._unit_id,
+            "ams_type": _unit_type(self.coordinator, self._unit_id),
+            "slot": self._tray_id + 1,
+        }
 
 
 class TdmmAmsUnitSensor(TdmmSensor):
@@ -411,4 +423,4 @@ class TdmmAmsUnitSensor(TdmmSensor):
 
     @property
     def extra_state_attributes(self) -> Mapping[str, Any]:
-        return {"ams_unit": self._unit_id}
+        return {"ams_unit": self._unit_id, "ams_type": _unit_type(self.coordinator, self._unit_id)}

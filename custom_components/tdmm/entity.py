@@ -41,15 +41,20 @@ class TdmmEntityDescription(EntityDescription):
     watch: frozenset[str] | None = None
 
 
+# AMS per-unit entity key -> the unit feature that backs it.
+AMS_UNIT_FEATURE = {"ams_humidity": "humidity", "ams_temperature": "temperature"}
+
+
 def ams_device_info(coordinator: PrinterCoordinator, unit: AmsUnit) -> DeviceInfo:
     """Device info for an AMS unit, attached to its printer."""
     printer = coordinator.printer
     key = _device_key(printer)
     info = DeviceInfo(
         identifiers={(DOMAIN, f"{key}_ams{unit.id}")},
-        name=f"{printer.name} {unit.label or f'AMS {unit.id}'}",
+        name=f"{printer.name} {unit.label or unit.model or f'AMS {unit.id}'}",
         manufacturer=MANUFACTURER,
-        model="AMS",
+        model=unit.model or "AMS",
+        serial_number=unit.serial,
     )
     if _HAS_VIA_DEVICE_ID:
         parent = dr.async_get(coordinator.hass).async_get_or_create(

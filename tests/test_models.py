@@ -154,3 +154,15 @@ def test_ams_units_derived_from_trays_only_when_key_absent():
     trays = [{"slot": u, "ams_unit": u, "tray": 0} for u in (0, 1, 254, 255)]
     assert [u.id for u in PrinterStatus.from_dict({"trays": trays}).ams_units] == [0, 1]
     assert PrinterStatus.from_dict({"trays": trays, "ams_units": []}).ams_units == ()
+
+
+def test_ams_unit_new_fields_tolerant() -> None:
+    from custom_components.tdmm.models import AmsUnit
+
+    old = AmsUnit.from_dict({"id": 1, "humidity": 3, "bogus": 1})
+    assert (old.type, old.model, old.slots, old.features) == (None, None, None, None)
+    assert old.has_feature("humidity")
+    new = AmsUnit.from_dict({"id": 1, "type": "ams_ht", "slots": 1, "features": {"humidity": False}})
+    assert new.type == "ams_ht"
+    assert not new.has_feature("humidity")
+    assert new.has_feature("temperature")
