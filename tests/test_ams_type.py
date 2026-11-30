@@ -145,3 +145,4 @@ async def test_model_change_updates_device_not_user_name(hass: HomeAssistant, fa
     await until(lambda: get_device(hass, (DOMAIN, "SN1_ams0")).model == "AMS 2 Pro")
     dev = get_device(hass, (DOMAIN, "SN1_ams0"))
     assert dev.serial_number == "S2" and dev.name_by_user == "Mine"
+    assert dev.name.endswith(" AMS 2 Pro")

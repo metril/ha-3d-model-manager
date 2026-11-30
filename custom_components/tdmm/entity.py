@@ -45,13 +45,18 @@ class TdmmEntityDescription(EntityDescription):
 AMS_UNIT_FEATURE = {"ams_humidity": "humidity", "ams_temperature": "temperature"}
 
 
+def ams_device_name(printer_name: str, unit: AmsUnit) -> str:
+    """Default (registry) name of an AMS unit device."""
+    return f"{printer_name} {unit.label or unit.model or f'AMS {unit.id}'}"
+
+
 def ams_device_info(coordinator: PrinterCoordinator, unit: AmsUnit) -> DeviceInfo:
     """Device info for an AMS unit, attached to its printer."""
     printer = coordinator.printer
     key = _device_key(printer)
     info = DeviceInfo(
         identifiers={(DOMAIN, f"{key}_ams{unit.id}")},
-        name=f"{printer.name} {unit.label or unit.model or f'AMS {unit.id}'}",
+        name=ams_device_name(printer.name, unit),
         manufacturer=MANUFACTURER,
         model=unit.model or "AMS",
         serial_number=unit.serial,

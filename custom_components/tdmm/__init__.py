@@ -14,7 +14,7 @@ from . import repairs
 from .api import TdmmApiClient
 from .const import CONF_PRINTER_IDS, CONTROL_PLATFORMS, DOMAIN, PLATFORMS
 from .coordinator import PrinterCoordinator, TdmmHub, TdmmRuntime
-from .entity import AMS_UNIT_FEATURE, _device_key
+from .entity import AMS_UNIT_FEATURE, _device_key, ams_device_name
 from .exceptions import TdmmAuthError, TdmmError
 from .frontend import async_register_frontend
 from .sse import EventStream
@@ -56,6 +56,8 @@ def _sync_ams_units(hass: HomeAssistant, entry: TdmmConfigEntry, coord: PrinterC
             changes: dict[str, str] = {}
             if (unit.model or "AMS") != dev.model:
                 changes["model"] = unit.model or "AMS"
+            if (name := ams_device_name(coord.printer.name, unit)) != dev.name:
+                changes["name"] = name  # name_by_user (user rename) is a separate field and wins
             if unit.serial and unit.serial != dev.serial_number:
                 changes["serial_number"] = unit.serial
             if changes:

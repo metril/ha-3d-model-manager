@@ -368,7 +368,8 @@ class TdmmAmsTraySensor(TdmmSensor):
         return next((t for t in data.trays if t.ams_unit == self._unit_id and t.tray == self._tray_id), None)
 
     def _watched(self) -> frozenset[str]:
-        return frozenset({"online", f"tray:{self._unit_id}:{self._tray_id}", f"ams:{self._unit_id}"})
+        # ams_type is near-static; it refreshes on the next tray write, so no per-tick ams:{id} watch.
+        return frozenset({"online", f"tray:{self._unit_id}:{self._tray_id}"})
 
     @property
     def available(self) -> bool:
