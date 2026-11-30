@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import repairs
 from .api import TdmmApiClient
 from .const import CONF_PRINTER_IDS, CONTROL_PLATFORMS, DOMAIN, PLATFORMS
 from .coordinator import PrinterCoordinator, TdmmHub, TdmmRuntime
-from .entity import _device_key
+from .entity import AMS_UNIT_FEATURE, _device_key, ams_device_name
 from .exceptions import TdmmAuthError, TdmmError
 from .frontend import async_register_frontend
 from .sse import EventStream
@@ -36,10 +37,41 @@ def _live_identifiers(coord: PrinterCoordinator) -> set[str]:
     return {key, *(f"{key}_ams{u.id}" for u in (data.ams_units if data else ()))}
 
 
+def _ams_authoritative(coord: PrinterCoordinator) -> bool:
+    """An offline/unknown snapshot carries empty units; only an online one with an explicit list is authoritative."""
+    return not (coord.data is None or not coord.data.online or coord.raw is None or "ams_units" not in coord.raw)
+
+
+def _sync_ams_units(hass: HomeAssistant, entry: TdmmConfigEntry, coord: PrinterCoordinator) -> None:
+    """Prune gone units, refresh device model/serial, and drop entities whose feature the unit lacks."""
+    if not _ams_authoritative(coord) or coord.data is None:
+        return
+    _prune_ams_devices(hass, entry, coord)
+    key = _device_key(coord.printer)
+    dreg = dr.async_get(hass)
+    ereg = er.async_get(hass)
+    for unit in coord.data.ams_units:
+        dev = dreg.async_get_device(identifiers={(DOMAIN, f"{key}_ams{unit.id}")})
+        if dev is not None:
+            changes: dict[str, str] = {}
+            if (unit.model or "AMS") != dev.model:
+                changes["model"] = unit.model or "AMS"
+            if (name := ams_device_name(coord.printer.name, unit)) != dev.name:
+                changes["name"] = name  # name_by_user (user rename) is a separate field and wins
+            if unit.serial and unit.serial != dev.serial_number:
+                changes["serial_number"] = unit.serial
+            if changes:
+                dreg.async_update_device(dev.id, **changes)
+        for ekey, feature in AMS_UNIT_FEATURE.items():
+            if not unit.has_feature(feature):
+                uid = f"{entry.entry_id}_{coord.printer.id}_ams{unit.id}_{ekey.removeprefix('ams_')}"
+                if (eid := ereg.async_get_entity_id("sensor", DOMAIN, uid)) is not None:
+                    ereg.async_remove(eid)
+
+
 def _prune_ams_devices(hass: HomeAssistant, entry: TdmmConfigEntry, coord: PrinterCoordinator) -> None:
     """Drop AMS devices of this printer that the latest snapshot no longer lists."""
-    # An offline/unknown snapshot carries empty units; only an online one with an explicit list is authoritative.
-    if coord.data is None or not coord.data.online or coord.raw is None or "ams_units" not in coord.raw:
+    if not _ams_authoritative(coord):
         return
     live = _live_identifiers(coord)
     prefix = f"{_device_key(coord.printer)}_ams"
@@ -94,7 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TdmmConfigEntry) -> bool
     for coord in coordinators.values():
         entry.async_on_unload(
             coord.async_add_field_listener(
-                lambda c=coord: _prune_ams_devices(hass, entry, c),  # type: ignore[misc]
+                lambda c=coord: _sync_ams_units(hass, entry, c),  # type: ignore[misc]
                 frozenset({"ams_units"}),
             )
         )

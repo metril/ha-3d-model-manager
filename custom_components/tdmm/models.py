@@ -61,10 +61,22 @@ class AmsUnit:
     temp: float | None = None
     serial: str | None = None
     label: str | None = None
+    type: str | None = None
+    model: str | None = None
+    slots: int | None = None
+    # None = older backend: every feature is assumed present.
+    features: Mapping[str, bool] | None = None
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Self:
-        return cls(**_plain(cls, d))
+        kw = _plain(cls, d)
+        feats = kw.get("features")
+        kw["features"] = {str(k): bool(v) for k, v in feats.items()} if isinstance(feats, dict) else None
+        return cls(**kw)
+
+    def has_feature(self, name: str) -> bool:
+        """Whether the unit supports a feature; missing or unknown features count as supported."""
+        return self.features is None or self.features.get(name, True) is not False
 
 
 def _ams_units(d: Mapping[str, Any]) -> tuple[AmsUnit, ...]:
