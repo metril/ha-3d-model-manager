@@ -108,7 +108,10 @@ export class TdmmCardEditor extends LitElement {
         ? (v.tap_action as NormalizedConfig["tap_action"]) : { ...CARD_DEFAULTS.tap_action };
     }
     if (c.kind === "spools" || c.kind === "printer-popup") {
-      next.ams_devices = Array.isArray(v.ams_devices) ? [...new Set(v.ams_devices.filter((d): d is string => typeof d === "string"))] : [];
+      // Keep only this printer's current AMS devices: drops stale ids (pruned units, printer changed).
+      const known = new Set(this.amsOptions(next.device_id).map((o) => o.value));
+      next.ams_devices = Array.isArray(v.ams_devices) && next.device_id === c.device_id
+        ? [...new Set(v.ams_devices.filter((d): d is string => typeof d === "string" && known.has(d)))] : [];
       next.show_external = v.show_external !== false;
     }
     if (c.kind === "camera") next.camera_view = v.camera_view === "live" ? "live" : "auto";

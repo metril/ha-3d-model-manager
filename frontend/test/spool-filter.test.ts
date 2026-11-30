@@ -150,4 +150,24 @@ describe("editor schema", () => {
       { value: "dev_ams1", label: "AMS 1 · AMS" }, { value: "dev_ams2", label: "AMS 2 · AMS" },
     ]);
   });
+  it("drops stale ams_devices ids and clears them when the printer changes", async () => {
+    const el = document.createElement("tdmm-card-editor") as TdmmCardEditor;
+    el.hass = makeHass({ amsUnits: 2 });
+    el.setConfig({ type: S, device_id: "dev_p1", ams_devices: ["dev_gone"] } as never);
+    document.body.append(el);
+    await el.updateComplete;
+    const got: Record<string, unknown>[] = [];
+    el.addEventListener("config-changed", (e) => got.push((e as CustomEvent).detail.config));
+    const form = el.shadowRoot!.querySelector("ha-form")!;
+    const send = async (value: Record<string, unknown>) => {
+      form.dispatchEvent(new CustomEvent("value-changed", { detail: { value }, bubbles: true }));
+      await el.updateComplete;
+    };
+    await send({ device_id: "dev_p1", ams_devices: ["dev_gone", "dev_ams2"] });
+    expect(got.at(-1)!.ams_devices).toEqual(["dev_ams2"]);
+    await send({ device_id: "dev_p1", ams_devices: ["dev_gone"] });
+    expect(got.at(-1)!.ams_devices).toBeUndefined();
+    await send({ device_id: "dev_other", ams_devices: ["dev_ams2"] });
+    expect(got.at(-1)!.ams_devices).toBeUndefined();
+  });
 });
