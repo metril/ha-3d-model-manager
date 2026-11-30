@@ -81,3 +81,35 @@ async def test_remove_config_entry_device(hass: HomeAssistant, fake_tdmm: FakeTd
     assert await async_remove_config_entry_device(hass, entry, stale) is True
     assert await async_remove_config_entry_device(hass, entry, get_device(hass, (DOMAIN, "SN1_ams0"))) is False
     assert await async_remove_config_entry_device(hass, entry, get_device(hass, (DOMAIN, "SN1"))) is False
+
+
+def _ams_entities(hass: HomeAssistant, unit: int) -> list[str]:
+    return [e.unique_id for e in er.async_get(hass).entities.values() if f"_ams{unit}_" in e.unique_id]
+
+
+async def test_offline_snapshot_keeps_ams_devices_and_entities(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    fake_tdmm.statuses[1] = _raw((0, 1))
+    await setup_integration(hass, fake_tdmm)
+    await until(lambda: get_device(hass, (DOMAIN, "SN1_ams1")) is not None)
+    before = _ams_entities(hass, 1)
+    assert before
+    await fake_tdmm.push(
+        "printer.status", {"printer_id": 1, "status": json.loads((FIX / "status_idle_offline.json").read_text())}
+    )
+    await until(lambda: hass.states.get("sensor.a1_progress").state == "unavailable")
+    await hass.async_block_till_done()
+    assert get_device(hass, (DOMAIN, "SN1_ams0")) is not None
+    assert get_device(hass, (DOMAIN, "SN1_ams1")) is not None
+    assert _ams_entities(hass, 1) == before
+
+
+async def test_unit_returning_after_prune_gets_entities_again(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    fake_tdmm.statuses[1] = _raw((0, 1))
+    await setup_integration(hass, fake_tdmm)
+    await until(lambda: get_device(hass, (DOMAIN, "SN1_ams1")) is not None)
+    await fake_tdmm.push("printer.status", {"printer_id": 1, "status": _raw((0,))})
+    await until(lambda: get_device(hass, (DOMAIN, "SN1_ams1")) is None)
+    await hass.async_block_till_done()
+    assert not _ams_entities(hass, 1)
+    await fake_tdmm.push("printer.status", {"printer_id": 1, "status": _raw((0, 1))})
+    await until(lambda: get_device(hass, (DOMAIN, "SN1_ams1")) is not None and _ams_entities(hass, 1))

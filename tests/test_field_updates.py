@@ -121,3 +121,18 @@ def test_watch_sets_cover_value_fns() -> None:
         for k in set(raw) - watch - {"online"}:
             other = PrinterStatus.from_dict({n: v for n, v in raw.items() if n != k})
             assert fn(other) == fn(base), (key, k)
+
+
+async def test_snapshot_writes_each_entity_once(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    written = await _setup(hass, fake_tdmm)
+    try:
+        raw = _raw()
+        raw["mc_percent"] = 61
+        await fake_tdmm.push("printer.status", {"printer_id": 1, "status": raw})
+        await until(lambda: hass.states.get("sensor.a1_progress").state == "61")
+        await hass.async_block_till_done()
+        assert written
+        assert len(written) == len(set(written))
+    finally:
+        for p in hass.data["_test_patchers"]:
+            p.stop()

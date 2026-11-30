@@ -170,6 +170,7 @@ class EventStream:
         self._rand = rand
         self._task: asyncio.Task[None] | None = None
         self._retry_ms: int | None = None
+        self._warned_no_snapshot: set[int] = set()
         # Terminal: ends the loop. A reauth creates a new EventStream, so it is never reset.
         self._auth_failed = False
         self.stats = StreamStats()
@@ -254,6 +255,7 @@ class EventStream:
         parser = SseParser()
         parser.retry_ms = self._retry_ms
         self._announced = False
+        self._warned_no_snapshot = set()
         try:
             async for chunk in resp.content.iter_any():
                 for ev in parser.feed(chunk):
@@ -293,4 +295,9 @@ class EventStream:
         if kind == "printer.status" and isinstance(payload.get("status"), dict):
             coord.apply_snapshot(payload["status"])
         elif kind == "printer.delta" and isinstance(payload.get("patch"), dict):
+            if coord.raw is None and coord.printer.id not in self._warned_no_snapshot:
+                self._warned_no_snapshot.add(coord.printer.id)
+                _LOGGER.warning(
+                    "Dropping delta for printer %s: no snapshot received yet on this connection", coord.printer.id
+                )
             coord.apply_delta(payload["patch"])

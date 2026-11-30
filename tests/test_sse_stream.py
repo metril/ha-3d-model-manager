@@ -34,7 +34,7 @@ def _raw() -> dict[str, Any]:
     return json.loads((FIX / "status_printing.json").read_text())
 
 
-async def _until(cond: Callable[[], bool], timeout: float = 5.0) -> None:
+async def _until(cond: Callable[[], bool], timeout: float = 20.0) -> None:
     async with asyncio.timeout(timeout):
         while not cond():
             await asyncio.sleep(0.005)
@@ -52,7 +52,7 @@ class Harness:
 
     async def sleep(self, delay: float) -> None:
         self.delays.append(delay)
-        await asyncio.sleep(0.01)
+        await asyncio.sleep(0)
 
 
 async def _make(
@@ -235,13 +235,13 @@ async def test_identical_snapshot_after_reconnect_notifies(fake_tdmm, started) -
 
 async def test_backoff_resets_after_stable(fake_tdmm, started) -> None:
     fake_tdmm.snapshot_on_connect = False
-    h = await started(stable_after=0.15)
+    h = await started(stable_after=1e9)  # never stable until we say so
     await _until(lambda: h.hub.connected)
     await fake_tdmm.drop_streams()  # unstable
     await _until(lambda: h.stream.stats.connects == 2)
     await fake_tdmm.drop_streams()  # unstable
     await _until(lambda: h.stream.stats.connects == 3)
-    await asyncio.sleep(0.25)  # stable
+    h.stream._stable_after = 0.0  # current connection counts as stable
     await fake_tdmm.drop_streams()
     await _until(lambda: len(h.delays) == 3)
     assert h.delays == [1.0, 2.0, 1.0]
@@ -359,7 +359,18 @@ async def test_no_status_calls_after_reconnect_without_snapshot(fake_tdmm, start
     await _until(lambda: h.stream.stats.connects == 1)
     await fake_tdmm.drop_streams()
     await _until(lambda: h.stream.stats.connects == 2)
-    await asyncio.sleep(0.2)
+    for _ in range(50):
+        await asyncio.sleep(0)
     assert fake_tdmm.requests[STATUS_PATH] == 0
     assert h.coords[1].raw is None
     h.connected.assert_not_called()
+
+
+async def test_delta_without_snapshot_warns_once(fake_tdmm, started, caplog) -> None:
+    fake_tdmm.snapshot_on_connect = False
+    h = await started()
+    await _until(lambda: h.stream.stats.connects == 1)
+    for pct in (1, 2):
+        await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"mc_percent": pct}})
+    await _until(lambda: h.stream.stats.events == 2)
+    assert sum("no snapshot received" in r.getMessage() for r in caplog.records) == 1

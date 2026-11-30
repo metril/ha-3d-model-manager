@@ -256,6 +256,12 @@ async def async_setup_entry(
 def _ams_listener(coord: PrinterCoordinator, async_add_entities: AddConfigEntryEntitiesCallback) -> Callable[[], None]:
     known_keys: set[str] = set()
 
+    def track[E: TdmmSensor](ent: E, k: str) -> E:
+        # Forget the key when the entity goes away (e.g. its device was removed) so a returning unit re-adds it.
+        known_keys.add(k)
+        ent.async_on_remove(lambda: known_keys.discard(k))
+        return ent
+
     def _add_new() -> None:
         data = coord.data
         if data is None:
@@ -265,17 +271,16 @@ def _ams_listener(coord: PrinterCoordinator, async_add_entities: AddConfigEntryE
         for unit_id in sorted(unit_ids):
             for key in ("ams_humidity", "ams_temperature"):
                 if f"ams{unit_id}_{key.removeprefix('ams_')}" not in known_keys:
-                    known_keys.add(f"ams{unit_id}_{key.removeprefix('ams_')}")
-                    new.append(TdmmAmsUnitSensor(coord, _AMS_BY_KEY[key], unit_id))
+                    k = f"ams{unit_id}_{key.removeprefix('ams_')}"
+                    new.append(track(TdmmAmsUnitSensor(coord, _AMS_BY_KEY[key], unit_id), k))
         for tray in data.trays:
-            # Trays outside a known unit (external spool: ams_unit 255) belong to the printer device.
+            # Trays outside a known unit (external spool: ams_unit 254/255) belong to the printer device.
             if tray.ams_unit not in unit_ids or tray.tray is None:
                 continue
             for key in _TRAY_FIELDS:
                 k = f"ams{tray.ams_unit}_tray{tray.tray}_{key.removeprefix('tray_')}"
                 if k not in known_keys:
-                    known_keys.add(k)
-                    new.append(TdmmAmsTraySensor(coord, _AMS_BY_KEY[key], tray.ams_unit, tray.tray))
+                    new.append(track(TdmmAmsTraySensor(coord, _AMS_BY_KEY[key], tray.ams_unit, tray.tray), k))
         if new:
             async_add_entities(new)
 

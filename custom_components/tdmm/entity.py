@@ -9,7 +9,7 @@ from homeassistant.core import CALLBACK_TYPE, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity import EntityDescription
+from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -84,7 +84,8 @@ class TdmmEntity(CoordinatorEntity[PrinterCoordinator]):
 
     async def async_added_to_hass(self) -> None:
         # Skip CoordinatorEntity's catch-all listener: subscribe only to the fields we read.
-        await super(CoordinatorEntity, self).async_added_to_hass()
+        # Bypass CoordinatorEntity/BaseCoordinatorEntity (both register the catch-all listener).
+        await Entity.async_added_to_hass(self)
         self.async_on_remove(
             self.coordinator.async_add_field_listener(self._handle_coordinator_update, self._watched())
         )
@@ -128,6 +129,7 @@ class TdmmControlEntity(TdmmEntity):
 
     _held: Any = _UNSET
     _hold_cancel: CALLBACK_TYPE | None = None
+    _removed: bool = False
 
     def _live_value(self) -> Any:
         """The value reported by the printer."""
@@ -153,6 +155,8 @@ class TdmmControlEntity(TdmmEntity):
         """Run a command; on success hold ``target`` locally (a 202 counts as success)."""
         self._clear_hold()
         await self._async_call(coro)
+        if self._removed or self.hass is None:
+            return
         if self._live_value() == target:
             return
         self._held = target
@@ -166,5 +170,6 @@ class TdmmControlEntity(TdmmEntity):
         super()._handle_coordinator_update()
 
     async def async_will_remove_from_hass(self) -> None:
+        self._removed = True
         self._clear_hold()
         await super().async_will_remove_from_hass()

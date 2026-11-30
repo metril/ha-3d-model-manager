@@ -67,6 +67,14 @@ class AmsUnit:
         return cls(**_plain(cls, d))
 
 
+def _ams_units(d: Mapping[str, Any]) -> tuple[AmsUnit, ...]:
+    if "ams_units" in d:
+        return tuple(AmsUnit.from_dict(u) for u in d["ams_units"] or ())
+    # Older 3DMM sends trays without ams_units: derive real units (ids < 254; 254/255 are the external spool).
+    ids = {t.get("ams_unit") for t in d.get("trays") or () if isinstance(t, dict)}
+    return tuple(AmsUnit(id=i) for i in sorted(i for i in ids if isinstance(i, int) and 0 <= i < 254))
+
+
 @dataclass(frozen=True, slots=True)
 class HmsEntry:
     attr: int
@@ -205,7 +213,7 @@ class PrinterStatus:
             **kw,
             trays=tuple(Tray.from_dict(t) for t in d.get("trays") or ()),
             hms=tuple(HmsEntry.from_dict(h) for h in d.get("hms") or ()),
-            ams_units=tuple(AmsUnit.from_dict(u) for u in d.get("ams_units") or ()),
+            ams_units=_ams_units(d),
             ext_tray=_opt(Tray, d.get("ext_tray")),
             active_tray=_opt(Tray, d.get("active_tray")),
             print_job=_opt(PrintJob, d.get("print_job")),

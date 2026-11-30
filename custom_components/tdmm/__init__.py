@@ -38,7 +38,8 @@ def _live_identifiers(coord: PrinterCoordinator) -> set[str]:
 
 def _prune_ams_devices(hass: HomeAssistant, entry: TdmmConfigEntry, coord: PrinterCoordinator) -> None:
     """Drop AMS devices of this printer that the latest snapshot no longer lists."""
-    if coord.data is None:
+    # An offline/unknown snapshot carries empty units; only an online one with an explicit list is authoritative.
+    if coord.data is None or not coord.data.online or coord.raw is None or "ams_units" not in coord.raw:
         return
     live = _live_identifiers(coord)
     prefix = f"{_device_key(coord.printer)}_ams"

@@ -148,3 +148,9 @@ def test_delta_updates_camera_state_and_paused_at():
     assert (s.camera_state, s.paused_at) == ("warming", "2026-10-30T10:00:00Z")
     s = PrinterStatus.from_dict(merge_patch(raw, {"camera_state": "stalled", "paused_at": None}))
     assert (s.camera_state, s.paused_at) == ("stalled", None)
+
+
+def test_ams_units_derived_from_trays_only_when_key_absent():
+    trays = [{"slot": u, "ams_unit": u, "tray": 0} for u in (0, 1, 254, 255)]
+    assert [u.id for u in PrinterStatus.from_dict({"trays": trays}).ams_units] == [0, 1]
+    assert PrinterStatus.from_dict({"trays": trays, "ams_units": []}).ams_units == ()

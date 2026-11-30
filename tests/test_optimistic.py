@@ -127,3 +127,14 @@ async def test_invalid_echo_hold_falls_back_to_default(hass: HomeAssistant, fake
 
 async def test_echo_hold_clamped_to_max(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
     await _expires_at(hass, fake_tdmm, {"status": _status(), "echo_hold_s": 99}, 9.0, 10.0)
+
+
+async def test_entity_removed_during_command_arms_no_hold(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    await _ready(hass, fake_tdmm)
+    ent = hass.data["light"].get_entity(LIGHT)
+
+    async def remove_then_ok() -> None:
+        await ent.async_remove()
+
+    await ent._async_control(remove_then_ok(), False)
+    assert ent._hold_cancel is None
