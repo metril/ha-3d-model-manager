@@ -1,12 +1,15 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 import { fmtEnum, isAvailable } from "../../blocks/format.ts";
 import type { DarkCtx } from "../contracts.ts";
-import { chips } from "../logic/gating.ts";
+import { cameraMode, chips } from "../logic/gating.ts";
 
 export interface HeaderProps {
   /** Formatted paused duration (e.g. "12 min"); only used while paused. */
   pausedFor: string;
+  /** Manual camera override (undefined = automatic). */
+  camOverride?: boolean | undefined;
   onView(view: "charts" | "device"): void;
+  onCam(show: boolean): void;
 }
 
 const pretty = (s: string): string => {
@@ -28,6 +31,8 @@ export function renderHeader(ctx: DarkCtx, p: HeaderProps): TemplateResult {
   const c = chips(ctx.phase, ctx.state("hms_active")?.state === "on");
   const name = ctx.hass.devices[ctx.config.device_id ?? ""]?.name ?? "Printer";
   const toggle = () => { if (id) void ctx.callService(id.split(".")[0] as string, "toggle", { entity_id: id }); };
+  const hasCam = !!ctx.resolved.byKey.camera;
+  const camShown = cameraMode(ctx.phase, hasCam, p.camOverride) !== "hidden";
   return html`<header class="o-header">
     <div class="o-title">
       <div class="o-name">${name}</div>
@@ -38,8 +43,10 @@ export function renderHeader(ctx: DarkCtx, p: HeaderProps): TemplateResult {
     </div>
     <button type="button" class="o-round" aria-label="Charts" @click=${() => p.onView("charts")}><ha-icon icon="mdi:chart-line"></ha-icon></button>
     <button type="button" class="o-round" aria-label="Device" @click=${() => p.onView("device")}><ha-icon icon="mdi:cog-outline"></ha-icon></button>
-    ${id ? html`<button type="button" class="o-pill ${lightOn ? "on" : ""}" aria-pressed=${lightOn ? "true" : "false"} aria-label="Chamber light"
-      ?disabled=${offline || !isAvailable(light)} @click=${toggle}><ha-icon icon=${ctx.icon("light")}></ha-icon>Light</button>` : nothing}
+    ${hasCam ? html`<button type="button" class="o-round" aria-pressed=${camShown ? "true" : "false"} aria-label=${camShown ? "Hide camera" : "Show camera"}
+      @click=${() => p.onCam(!camShown)}><ha-icon icon=${camShown ? "mdi:video" : "mdi:video-off"}></ha-icon></button>` : nothing}
+    ${id ? html`<button type="button" class="o-round ${lightOn ? "on" : ""}" aria-pressed=${lightOn ? "true" : "false"} aria-label="Chamber light"
+      ?disabled=${offline || !isAvailable(light)} @click=${toggle}><ha-icon icon=${ctx.icon("light")}></ha-icon></button>` : nothing}
   </header>`;
 }
 
@@ -52,10 +59,9 @@ export const headerStyles = css`
   .o-chip.acc { background: color-mix(in srgb, var(--_tdmm-accent) 16%, transparent); color: var(--_tdmm-accent); }
   .o-chip.warn { background: color-mix(in srgb, var(--_tdmm-warn) 16%, transparent); color: var(--_tdmm-warn); }
   .o-chip.fault { background: color-mix(in srgb, var(--_tdmm-fault) 16%, transparent); color: var(--_tdmm-fault); }
-  .o-round, .o-pill { flex: none; border: 0; cursor: pointer; background: var(--_tdmm-surface-3); color: var(--_tdmm-text); font: inherit; }
+  .o-round { flex: none; border: 0; cursor: pointer; background: var(--_tdmm-surface-3); color: var(--_tdmm-text); font: inherit; }
   .o-round { width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; justify-content: center; padding: 0; }
-  .o-pill { height: 44px; padding: 0 14px; border-radius: 22px; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
-  .o-pill.on { background: color-mix(in srgb, var(--_tdmm-accent) 16%, transparent); color: var(--_tdmm-accent); }
-  .o-pill:disabled { opacity: 0.4; cursor: default; }
+  .o-round.on { background: color-mix(in srgb, var(--_tdmm-accent) 16%, transparent); color: var(--_tdmm-accent); }
+  .o-round:disabled { opacity: 0.4; cursor: default; }
   button:focus-visible { outline: 2px solid var(--_tdmm-accent); outline-offset: 2px; }
 `;

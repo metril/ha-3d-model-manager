@@ -129,8 +129,8 @@ export class TdmmPopupCamera extends LitElement {
 
 defineOnce("tdmm-popup-camera", TdmmPopupCamera);
 
-export function renderCamera(ctx: DarkCtx): TemplateResult | typeof nothing {
-  const mode = cameraMode(ctx.phase, !!ctx.resolved.byKey.camera);
+export function renderCamera(ctx: DarkCtx, override?: boolean): TemplateResult | typeof nothing {
+  const mode = cameraMode(ctx.phase, !!ctx.resolved.byKey.camera, override);
   const entity = ctx.state("camera");
   if (mode === "hidden" || !entity) return nothing;
   return html`<tdmm-popup-camera .hass=${ctx.hass} .entity=${entity} .mode=${mode} .lightOff=${ctx.state("chamber_light")?.state === "off"}></tdmm-popup-camera>`;

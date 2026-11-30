@@ -26,11 +26,13 @@ export const WIDE_PX = 700;
 
 export class TdmmPrinterPopupCard extends TdmmDarkBase {
   protected usesAms = true;
-  static properties = { view: { state: true }, hold: { state: true }, charts: { state: true }, selected: { state: true }, wide: { state: true }, _t: { state: true } };
+  static properties = { view: { state: true }, hold: { state: true }, charts: { state: true }, selected: { state: true }, camOverride: { state: true }, wide: { state: true }, _t: { state: true } };
   private view: View = "main";
   private hold: HoldState = IDLE;
   private charts: ChartsState = { range: "1h", loading: false };
   private selected: SpoolSel | undefined;
+  private camOverride?: boolean;
+  private lastPhase?: string;
   private wide = false;
   private _t = 0;
   private ro?: ResizeObserver;
@@ -67,6 +69,8 @@ export class TdmmPrinterPopupCard extends TdmmDarkBase {
     this.stopHold();
     this.leaveCharts();
     this.view = "main";
+    this.camOverride = undefined;
+    this.lastPhase = undefined;
   }
 
   private onBack = (): void => { this.setView("main"); };
@@ -141,6 +145,8 @@ export class TdmmPrinterPopupCard extends TdmmDarkBase {
     super.willUpdate(c);
     if (!this.config || !this.hass) return;
     const phase = this.buildCtx().phase;
+    if (this.lastPhase !== undefined && this.lastPhase !== phase) this.camOverride = undefined;
+    this.lastPhase = phase;
     if (phase === "paused") this.startPausedTick(); else this.stopPausedTick();
     if (!isActive(phase) && this.hold.kind !== "idle") this.stopHold();
   }
@@ -160,7 +166,8 @@ export class TdmmPrinterPopupCard extends TdmmDarkBase {
     else {
       const paused = ctx.phase === "paused" ? fmtPausedFor(pausedSeconds(ctx.state("print_state"), ctx.now)) : "";
       body = renderMainView(ctx, {
-        wide: this.wide, pausedFor: paused, hold: this.hold, selected: this.selected,
+        wide: this.wide, pausedFor: paused, hold: this.hold, selected: this.selected, camOverride: this.camOverride,
+        onCam: (s) => { this.camOverride = s; },
         onView: (v) => this.setView(v), onPick: (s) => { this.selected = s; },
         onPause: () => { void ctx.press("pause"); }, onResume: () => { void ctx.press("resume"); },
         onHoldDown: () => this.send("down"), onHoldUp: () => this.send("up"),

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TdmmPrinterPopupCard } from "../src/dark/printer/tdmm-printer-popup-card.ts";
+import { render } from "lit";
+import { renderMainView } from "../src/dark/printer/main-view.ts";
 import { makeHass } from "./fixtures/hass.js";
 
 const TAG = "tdmm-printer-popup-card";
@@ -19,6 +21,25 @@ const PS = "sensor.x1c_garage_print_state_renamed";
 afterEach(() => { document.body.innerHTML = ""; vi.useRealTimers(); });
 
 describe("dark printer card", () => {
+  it("camera toggle overrides and resets on phase change; spools hidden without AMS", async () => {
+    const h = makeHass();
+    const el = await mk(h);
+    const cam = () => $(el, "button[aria-label$='camera']");
+    expect($(el, ".o-spools")).toBeTruthy();
+    expect(cam().getAttribute("aria-label")).toBe("Hide camera");
+    cam().click();
+    await el.updateComplete;
+    expect(cam().getAttribute("aria-label")).toBe("Show camera");
+    expect(cam().getAttribute("aria-pressed")).toBe("false");
+    el.hass = makeHass({ states: { [PS]: { state: "idle" } } });
+    await el.updateComplete;
+    expect(cam().getAttribute("aria-label")).toBe("Show camera");
+    const host = document.createElement("div");
+    const ctx = (el as unknown as { buildCtx(): Parameters<typeof renderMainView>[0] }).buildCtx();
+    const noAms = { ...ctx, resolved: { ...ctx.resolved, ams: [] } };
+    render(renderMainView(noAms, { wide: false, pausedFor: "", hold: { kind: "idle" }, selected: undefined, onPick() {}, onView() {}, onCam() {} } as unknown as Parameters<typeof renderMainView>[1]), host);
+    expect(host.querySelector(".o-spools")).toBeNull();
+  });
   it("renders hero, tiles, controls and chips for a running print", async () => {
     const el = await mk();
     const t = el.shadowRoot!.textContent!;

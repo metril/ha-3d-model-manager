@@ -26,8 +26,9 @@ export function showTarget(cur: number | undefined, tgt: number | undefined, pha
 }
 
 export type CameraMode = "live" | "last" | "hidden";
-export function cameraMode(phase: Phase, hasEntity: boolean): CameraMode {
-  if (!hasEntity) return "hidden";
+export function cameraMode(phase: Phase, hasEntity: boolean, override?: boolean): CameraMode {
+  if (!hasEntity || override === false) return "hidden";
+  if (override === true) return phase === "offline" ? "hidden" : "live";
   if (phase === "printing" || phase === "paused" || phase === "failed") return "live";
   return phase === "finished" ? "last" : "hidden";
 }
