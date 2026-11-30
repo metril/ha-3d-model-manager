@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 
-from .entity import TdmmEntity, TdmmEntityDescription
+from .entity import TdmmControlEntity, TdmmEntityDescription
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -26,7 +26,7 @@ class TdmmSelectDescription(TdmmEntityDescription, SelectEntityDescription):
 
 
 SELECT_DESCRIPTIONS: tuple[TdmmSelectDescription, ...] = (
-    TdmmSelectDescription(key="speed_profile", options=list(SPEED_OPTIONS)),
+    TdmmSelectDescription(key="speed_profile", watch=frozenset({"speed_level"}), options=list(SPEED_OPTIONS)),
 )
 
 
@@ -41,15 +41,18 @@ async def async_setup_entry(
     )
 
 
-class TdmmSpeedSelect(TdmmEntity, SelectEntity):
+class TdmmSpeedSelect(TdmmControlEntity, SelectEntity):
     entity_description: TdmmSelectDescription
 
     @property
     def current_option(self) -> str | None:
+        return self._value()
+
+    def _live_value(self) -> str | None:
         data = self.coordinator.data
         level = None if data is None else data.speed_level
         return SPEED_OPTIONS[level - 1] if level is not None and 1 <= level <= len(SPEED_OPTIONS) else None
 
     async def async_select_option(self, option: str) -> None:
         body = {"level": SPEED_OPTIONS.index(option) + 1}
-        await self._async_call(self.coordinator.hub.api.control(self.coordinator.printer.id, "speed", body))
+        await self._async_control(self.coordinator.hub.api.control(self.coordinator.printer.id, "speed", body), option)

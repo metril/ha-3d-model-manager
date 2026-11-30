@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.light import ColorMode, LightEntity, LightEntityDescription
 
-from .entity import TdmmEntity, TdmmEntityDescription
+from .entity import TdmmControlEntity, TdmmEntityDescription
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -23,7 +23,9 @@ class TdmmLightDescription(TdmmEntityDescription, LightEntityDescription):
     """Light description."""
 
 
-LIGHT_DESCRIPTIONS: tuple[TdmmLightDescription, ...] = (TdmmLightDescription(key="chamber_light"),)
+LIGHT_DESCRIPTIONS: tuple[TdmmLightDescription, ...] = (
+    TdmmLightDescription(key="chamber_light", watch=frozenset({"light_on"})),
+)
 
 
 async def async_setup_entry(
@@ -37,18 +39,23 @@ async def async_setup_entry(
     )
 
 
-class TdmmChamberLight(TdmmEntity, LightEntity):
+class TdmmChamberLight(TdmmControlEntity, LightEntity):
     entity_description: TdmmLightDescription
     _attr_color_mode = ColorMode.ONOFF
     _attr_supported_color_modes = {ColorMode.ONOFF}
 
-    @property
-    def is_on(self) -> bool | None:
+    def _live_value(self) -> bool | None:
         data = self.coordinator.data
         return None if data is None else data.light_on
 
+    @property
+    def is_on(self) -> bool | None:
+        return self._value()
+
     async def _set(self, on: bool) -> None:
-        await self._async_call(self.coordinator.hub.api.control(self.coordinator.printer.id, "light", {"on": on}))
+        await self._async_control(
+            self.coordinator.hub.api.control(self.coordinator.printer.id, "light", {"on": on}), on
+        )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._set(True)

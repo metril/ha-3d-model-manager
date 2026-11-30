@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+from .const import ECHO_HOLD_MAX_S, ECHO_HOLD_MIN_S
 
 
 def merge_patch(target: Any, patch: Any) -> Any:
@@ -128,6 +131,7 @@ class PingResult:
     label: str | None = None
     scopes: frozenset[str] = frozenset()
     printer_ids: tuple[int, ...] | None = None  # None means all printers
+    echo_hold_s: float | None = None  # backend echo-hold hint (raw; see parse_echo_hold)
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Self:
@@ -138,7 +142,15 @@ class PingResult:
             label=key.get("label"),
             scopes=frozenset(key.get("scopes") or ()),
             printer_ids=None if ids is None else tuple(ids),
+            echo_hold_s=parse_echo_hold(d.get("echo_hold_s")),
         )
+
+
+def parse_echo_hold(value: Any) -> float | None:
+    """A valid backend echo-hold hint clamped to the allowed range, else None."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        return None
+    return min(max(float(value), ECHO_HOLD_MIN_S), ECHO_HOLD_MAX_S)
 
 
 def _opt(factory: Any, v: Mapping[str, Any] | None) -> Any:

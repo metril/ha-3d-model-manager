@@ -18,3 +18,8 @@ CONTROL_PLATFORMS: list[Platform] = [
     Platform.SELECT,
     Platform.BUTTON,
 ]
+
+# Default optimistic-hold time; the backend may override it via `echo_hold_s` (clamped).
+OPTIMISTIC_HOLD_S = 3.0
+ECHO_HOLD_MIN_S = 0.5
+ECHO_HOLD_MAX_S = 10.0

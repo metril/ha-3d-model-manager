@@ -61,7 +61,7 @@ async def test_speed_select_maps_levels(hass: HomeAssistant, fake_tdmm: FakeTdmm
         "select", "select_option", {"entity_id": "select.a1_speed_profile", "option": "ludicrous"}, blocking=True
     )
     assert fake_tdmm.last_body[BASE + "control/speed"] == {"level": 4}
-    assert hass.states.get("select.a1_speed_profile").state == "standard"
+    assert hass.states.get("select.a1_speed_profile").state == "ludicrous"
 
 
 async def test_speed_select_unknown_level_none(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:

@@ -44,8 +44,7 @@ async def test_light_turn_on_posts_body(hass: HomeAssistant, fake_tdmm: FakeTdmm
     await _ready(hass, fake_tdmm)
     await hass.services.async_call("light", service, {"entity_id": "light.a1_chamber_light"}, blocking=True)
     assert fake_tdmm.last_body[CTRL + "light"] == {"on": on}
-    # No optimistic update.
-    assert hass.states.get("light.a1_chamber_light").state == "on"
+    assert hass.states.get("light.a1_chamber_light").state == ("on" if on else "off")
 
 
 async def test_fan_set_percentage(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
