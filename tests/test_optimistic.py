@@ -167,3 +167,33 @@ async def test_entity_removed_during_command_arms_no_hold(hass: HomeAssistant, f
 
     await ent._async_control(remove_then_ok(), False)
     assert ent._hold_cancel is None
+
+
+async def test_older_inflight_command_does_not_override_newer(hass: HomeAssistant, fake_tdmm: FakeTdmm) -> None:
+    import asyncio
+
+    await _ready(hass, fake_tdmm)
+    ent = hass.data["light"].get_entity(LIGHT)
+    a_go, b_go = asyncio.Event(), asyncio.Event()
+
+    async def a_fail() -> None:
+        await a_go.wait()
+        raise HomeAssistantError("boom")
+
+    async def b_ok() -> None:
+        await b_go.wait()
+
+    ta = hass.async_create_task(ent._async_control(a_fail(), False))
+    await asyncio.sleep(0)
+    tb = hass.async_create_task(ent._async_control(b_ok(), True))
+    await asyncio.sleep(0)
+    a_go.set()
+    with pytest.raises(HomeAssistantError):
+        await ta
+    assert hass.states.get(LIGHT).state == "on"  # B's hold survives A's failure
+    await fake_tdmm.push("printer.delta", {"printer_id": 1, "patch": {"light_on": False, "mc_percent": 77}})
+    await until(lambda: hass.states.get("sensor.a1_progress").state == "77")
+    assert hass.states.get(LIGHT).state == "on"
+    b_go.set()
+    await tb
+    assert hass.states.get(LIGHT).state == "on"

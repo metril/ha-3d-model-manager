@@ -140,6 +140,7 @@ class TdmmControlEntity(TdmmEntity):
     _held: Any = _UNSET
     _hold_cancel: CALLBACK_TYPE | None = None
     _removed: bool = False
+    _seq: int = 0  # latest command; an older in-flight command must not touch a newer one's hold
 
     def _live_value(self) -> Any:
         """The value reported by the printer."""
@@ -171,19 +172,23 @@ class TdmmControlEntity(TdmmEntity):
 
         Printer reports during the hold are ignored, so a stale echo cannot flip the entity back; an error reverts.
         """
+        self._seq += 1
+        seq = self._seq
         self._arm_hold(target)
         self.async_write_ha_state()
         try:
             await self._async_call(coro)
         except BaseException:
-            self._clear_hold()
-            if not self._removed and self.hass is not None:
-                self.async_write_ha_state()
+            if seq == self._seq:
+                self._clear_hold()
+                if not self._removed and self.hass is not None:
+                    self.async_write_ha_state()
             raise
         if self._removed or self.hass is None:
             self._clear_hold()
             return
-        self._arm_hold(target)  # restart: the hold covers echo_hold_s after the command was accepted
+        if seq == self._seq:
+            self._arm_hold(target)  # restart: the hold covers echo_hold_s after the command was accepted
 
     async def async_will_remove_from_hass(self) -> None:
         self._removed = True
