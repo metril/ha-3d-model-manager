@@ -103,6 +103,13 @@ A second, dark-first set built for pop-up dashboards. They use the same entities
 | Printer tile | `custom:tdmm-printer-tile-card` | A home-grid tile (`variant: compact` or `wide`). Tapping it goes to `#printer` by default; set `tap_action` to change that. |
 | Spools | `custom:tdmm-spools-card` | Each AMS unit with humidity, temperature and spools. Tap a spool for its details. |
 
+Both the pop-up and Spools cards take two optional filters:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `ams_devices` | all | List of AMS unit device ids to show. Empty or unset shows every unit. |
+| `show_external` | `true` | Set `false` to hide the external spool. |
+
 ```yaml
 type: custom:tdmm-printer-popup-card
 device_id: <printer device id>

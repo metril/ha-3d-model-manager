@@ -7,7 +7,7 @@ import type { HomeAssistant } from "../../ha-types.ts";
 import { TdmmDarkBase } from "../base.ts";
 import type { DarkCtx, SpoolSel } from "../contracts.ts";
 import { AMS_KEYS } from "../keys.ts";
-import { externalInfo, renderDetail, renderSpoolRow, spoolInfos, spoolStyles } from "../ui/spools.ts";
+import { externalInfo, filterUnits, renderDetail, renderSpoolRow, spoolInfos, spoolStyles, unitName, visibleSel } from "../ui/spools.ts";
 
 export class TdmmSpoolsCard extends TdmmDarkBase {
   protected usesAms = true;
@@ -33,15 +33,16 @@ export class TdmmSpoolsCard extends TdmmDarkBase {
   private pick = (s: SpoolSel | undefined): void => { this.sel = s; this.requestUpdate(); };
 
   protected renderCard(ctx: DarkCtx): TemplateResult {
-    const units = ctx.resolved.ams;
+    const units = filterUnits(ctx);
     const infos = spoolInfos(ctx, units);
-    const ext = externalInfo(ctx);
+    const ext = ctx.config.show_external ? externalInfo(ctx) : undefined;
+    this.sel = visibleSel(this.sel, units, !!ext);
     const st = (id?: string) => (id ? ctx.hass.states[id] : undefined);
     const pool = ext ? [...infos, ext] : infos;
     return html`<ha-card><div class="olp-ams">
       ${units.length === 0 && !ext ? html`<div class="olp-empty">No AMS found</div>` : nothing}
       ${units.map((u, n) => html`<div class="olp-unit">
-        <div class="olp-unit-head"><span class="grow">AMS ${u.unit}</span>
+        <div class="olp-unit-head"><span class="grow">${unitName(u)}</span>
           ${isAvailable(st(u.humidity)) ? html`<span class="olp-chip" aria-label="Humidity ${fmtPercent(st(u.humidity)).replace("%", " %")}"><ha-icon .icon=${ctx.icon("humidity")}></ha-icon>${fmtPercent(st(u.humidity))}</span>` : nothing}
           ${isAvailable(st(u.temperature)) ? html`<span class="olp-chip" aria-label="Temperature ${fmtTemp(st(u.temperature))}">${fmtTemp(st(u.temperature))}</span>` : nothing}
         </div>

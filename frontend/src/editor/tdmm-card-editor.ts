@@ -5,6 +5,7 @@ import {
 } from "../config.ts";
 import type { HomeAssistant } from "../ha-types.ts";
 import type { ThemeConfig } from "../theme/tokens.ts";
+import { amsDeviceName } from "../entities.ts";
 import { ensureHaElements } from "./load-ha.ts";
 import { editorSchema } from "./schema.ts";
 import "./tdmm-block-list.ts";
@@ -17,7 +18,7 @@ const LABELS: Record<string, string> = {
   text_secondary: "Secondary text color", bg: "Background color", chip_bg: "Chip background",
   radius: "Corner radius", font_size: "Font size", icon_size: "Icon size", font_family: "Font family",
   density: "Density", icon_set: "Icon set", variant: "Variant", name: "Name", tap_action: "Tap action",
-  palette: "Palette", tile_accent: "Tile accent color",
+  palette: "Palette", ams_devices: "AMS units (all when empty)", show_external: "Show external spool", tile_accent: "Tile accent color",
 };
 
 function validColor(v: unknown): boolean {
@@ -106,9 +107,28 @@ export class TdmmCardEditor extends LitElement {
       next.tap_action = typeof v.tap_action === "object" && v.tap_action !== null && typeof (v.tap_action as { action?: unknown }).action === "string"
         ? (v.tap_action as NormalizedConfig["tap_action"]) : { ...CARD_DEFAULTS.tap_action };
     }
+    if (c.kind === "spools" || c.kind === "printer-popup") {
+      // Keep only this printer's current AMS devices: drops stale ids (pruned units, printer changed).
+      const known = new Set(this.amsOptions(next.device_id).map((o) => o.value));
+      next.ams_devices = Array.isArray(v.ams_devices) && next.device_id === c.device_id
+        ? [...new Set(v.ams_devices.filter((d): d is string => typeof d === "string" && known.has(d)))] : [];
+      next.show_external = v.show_external !== false;
+    }
     if (c.kind === "camera") next.camera_view = v.camera_view === "live" ? "live" : "auto";
     this._cfg = next;
     this.fire();
+  }
+
+  private amsOptions(printerId: string): { value: string; label: string }[] {
+    const devs = this.hass?.devices ?? {};
+    const parent = devs[printerId]?.name;
+    return Object.values(devs)
+      .filter((d) => d.via_device_id === printerId)
+      .map((d) => {
+        const name = amsDeviceName(d, parent) ?? d.id;
+        return { value: d.id, label: d.model ? `${name} · ${d.model}` : name };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label));
   }
 
   private onBlocks(e: CustomEvent<{ blocks: BlockEntry[] }>): void {
@@ -133,11 +153,13 @@ export class TdmmCardEditor extends LitElement {
       variant: c.variant,
       name: c.name ?? "",
       tap_action: c.tap_action,
+      ams_devices: c.ams_devices,
+      show_external: c.show_external,
       theme: { density: CARD_DEFAULTS.theme_keys.density, icon_set: CARD_DEFAULTS.theme_keys.icon_set, ...(isDark(c.kind) ? CARD_DEFAULTS.dark_theme : {}), ...this._formTheme },
     };
     const printer = c.kind === "printer";
     return html`
-      <ha-form .hass=${this.hass} .data=${data} .schema=${editorSchema(c.kind)}
+      <ha-form .hass=${this.hass} .data=${data} .schema=${editorSchema(c.kind, this.amsOptions(c.device_id))}
         .computeLabel=${(s: { name: string }) => LABELS[s.name] ?? s.name}
         @value-changed=${(e: CustomEvent<{ value: Record<string, unknown> }>) => this.onForm(e)}></ha-form>
       ${printer ? html`<div class="tabs">${TABS.map((t) => html`

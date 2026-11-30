@@ -34,6 +34,8 @@ export interface TdmmCardConfig {
   variant?: TileVariant;
   name?: string;
   tap_action?: TapAction;
+  ams_devices?: string[];
+  show_external?: boolean;
 }
 
 export interface NormalizedConfig extends Required<Pick<TdmmCardConfig, "type" | "device_id">> {
@@ -47,6 +49,9 @@ export interface NormalizedConfig extends Required<Pick<TdmmCardConfig, "type" |
   variant: TileVariant;
   name?: string;
   tap_action: TapAction;
+  /** HA device ids of AMS units to show; empty means all. */
+  ams_devices: string[];
+  show_external: boolean;
 }
 
 const entries = (...types: BlockType[]): BlockEntry[] => types.map((type) => ({ type }));
@@ -139,7 +144,10 @@ export function normalizeConfig(raw: unknown): NormalizedConfig {
   const name = typeof r.name === "string" && r.name !== "" ? r.name : undefined;
   const tap_action: TapAction = isObj(r.tap_action) && typeof r.tap_action.action === "string"
     ? { ...(r.tap_action as TapAction) } : { ...CARD_DEFAULTS.tap_action };
-  return { type, device_id: r.device_id, kind, tabs, blocks, theme, hide_tabs: hide, default_tab, camera_view, variant, name, tap_action };
+  const ams_devices = Array.isArray(r.ams_devices)
+    ? [...new Set(r.ams_devices.filter((d): d is string => typeof d === "string" && d !== ""))] : [];
+  const show_external = r.show_external !== false;
+  return { type, device_id: r.device_id, kind, tabs, blocks, theme, hide_tabs: hide, default_tab, camera_view, variant, name, tap_action, ams_devices, show_external };
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -170,6 +178,10 @@ export function serializeConfig(cfg: NormalizedConfig): TdmmCardConfig {
     if (cfg.variant !== CARD_DEFAULTS.variant) out.variant = cfg.variant;
     if (cfg.name) out.name = cfg.name;
     if (!deepEqual(cfg.tap_action, CARD_DEFAULTS.tap_action)) out.tap_action = cfg.tap_action;
+  }
+  if (cfg.kind === "spools" || cfg.kind === "printer-popup") {
+    if (cfg.ams_devices.length) out.ams_devices = [...cfg.ams_devices];
+    if (!cfg.show_external) out.show_external = false;
   }
   const theme: Record<string, unknown> = {};
   const dark = isDark(cfg.kind);

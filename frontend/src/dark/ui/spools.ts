@@ -39,6 +39,19 @@ export function colorName(hex: string | undefined): string | undefined {
   return best[0];
 }
 
+/** Units allowed by `ams_devices` (empty means all); unit headers/labels use `unitName`. */
+export function filterUnits(ctx: DarkCtx, units: readonly AmsUnitEntities[] = ctx.resolved.ams): AmsUnitEntities[] {
+  const sel = ctx.config.ams_devices;
+  return sel.length ? units.filter((u) => !!u.deviceId && sel.includes(u.deviceId)) : [...units];
+}
+export const unitName = (u: AmsUnitEntities): string => u.name ?? `AMS ${u.unit}`;
+/** Selection survives only when its spool is still visible. */
+export function visibleSel(sel: SpoolSel | undefined, units: readonly AmsUnitEntities[], showExt: boolean): SpoolSel | undefined {
+  if (sel === undefined) return undefined;
+  if (sel === "ext") return showExt ? sel : undefined;
+  return units.some((u) => u.unit === sel.unit) ? sel : undefined;
+}
+
 export function spoolInfos(ctx: DarkCtx, units: readonly AmsUnitEntities[]): SpoolInfo[] {
   const st = (id?: string) => (id ? ctx.hass.states[id] : undefined);
   const actMat = ctx.state("active_filament_material")?.state;
@@ -60,8 +73,8 @@ export function spoolInfos(ctx: DarkCtx, units: readonly AmsUnitEntities[]): Spo
   for (const u of units) {
     for (const s of u.slots) {
       const mat = st(s.material), col = st(s.color);
-      out.push(build({ unit: u.unit, slot: s.slot }, multi ? `AMS ${u.unit} Tray ${s.slot}` : `Tray ${s.slot}`, String(s.slot),
-        `AMS ${u.unit} · Tray ${s.slot}`, isAvailable(mat) ? mat!.state : undefined, isAvailable(col) ? col!.state : undefined, s.remaining));
+      out.push(build({ unit: u.unit, slot: s.slot }, multi || u.name ? `${unitName(u)} Tray ${s.slot}` : `Tray ${s.slot}`, String(s.slot),
+        `${unitName(u)} · Tray ${s.slot}`, isAvailable(mat) ? mat!.state : undefined, isAvailable(col) ? col!.state : undefined, s.remaining));
     }
   }
   return out;
@@ -127,7 +140,7 @@ export const renderDetail = (infos: readonly SpoolInfo[], selected: SpoolSel | u
 /** Spool rows for every unit (external spool after the last) plus one shared detail line. */
 export const renderSpools: RenderSpools = (ctx, units, selected, onPick) => {
   const all = spoolInfos(ctx, units);
-  const ext = externalInfo(ctx);
+  const ext = ctx.config.show_external ? externalInfo(ctx) : undefined;
   const detailPool = ext ? [...all, ext] : all;
   return html`<div class="olp-spools-wrap">
     ${units.map((u, n) => renderSpoolRow(ctx, all.filter((i) => i.sel !== "ext" && i.sel.unit === u.unit), selected, onPick, n === units.length - 1 ? ext : undefined))}
